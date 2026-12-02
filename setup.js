@@ -794,7 +794,10 @@
             return;
         }
         showIdle(panel);
-        lockFields(panel, true);
+        /* The lookup unlocks the same controls that it locked. The X8 tabs' location field
+           moves with the selected tab, so it may be in another panel when the lookup ends. */
+        const locked = Array.from(panel.section.querySelectorAll('input, select, .plain:not(.run)')).filter(function (control) { return !control.disabled; });
+        locked.forEach(function (control) { control.disabled = true; });
         panel.button.disabled = true;
         const buttonLabel = locateButton.textContent;
         locateButton.textContent = TEXT.locating;
@@ -803,7 +806,7 @@
             if (lookupOver) return;
             lookupOver = true;
             clearTimeout(lookupTimer);
-            lockFields(panel, false);
+            locked.forEach(function (control) { control.disabled = false; });
             panel.button.disabled = false;
             locateButton.textContent = buttonLabel;
             showResult();

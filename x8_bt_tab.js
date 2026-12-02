@@ -41,6 +41,7 @@
         locating: function (name) { return name + ': getting this device’s location…'; },
         waiting: function (name) { return name + ': sent, waiting for the X8…'; },
         noResult: function (name) { return name + ': no result from the X8 in 8 seconds. Check the X8’s screen, then try again.'; },
+        noAnswer: function (name) { return name + ': no answer from the X8. Try again.'; },
         refused: function (name, reason) {
             if (reason === 'unknown') return name + ': the X8 does not know this command. Update the bat firmware.';
             return name + ': the X8 refused (' + reason + ').';
@@ -363,7 +364,7 @@
             const before = await askBatStatus();
             if (mine !== session) return;
             if (before === null || before.type !== 'bat-status') {
-                finish(before === null ? TEXT.noResult(name) : TEXT.refused(name, before.reason), true);
+                finish(before === null ? TEXT.noAnswer(name) : TEXT.refused(name, before.reason), true);
                 return;
             }
 
