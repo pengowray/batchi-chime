@@ -173,6 +173,69 @@
         return packet(CLASS.SETTING, KIND.GET, u16(number));
     }
 
+    /* TASCAM's own settings that the page shows and changes. Each is here only because its
+       message number and argument layout are the same in the stock firmware (read for
+       docs/BLUETOOTH.md) and in TASCAM's app; the value meanings are the firmware's, with
+       the X8's own names. Nothing here has run on an X8. Left out on purpose: phantom
+       power (0x0FF0), and INPUT SELECT, STEREO LINK, AUTO GAIN and LIMITER, which the app
+       sends but does not read back from these packets.
+
+       `options` are [value on the wire, name]. A setting with `per` has one value for each
+       track or input: argument 1 is its number from 0 (`first` is the number that the X8's
+       own screen gives the first one, 1 if left out) and argument 2 the value. In its
+       replies the X8 adds 0x40 to the number of a track that is stereo linked.
+       `optionsBy` names another setting whose value picks the option list.
+       More can be added as rows. */
+    const OFF_ON = [[0, 'OFF'], [1, 'ON']];
+    const SETTINGS = [
+        { key: 'app', number: 0x0d04, name: 'App', readOnly: true, options: [
+            [0, 'LAUNCHER'], [1, 'ASMR'], [2, 'MANUAL'], [3, 'MUSIC'], [4, 'VOICE'], [5, 'FIELD'], [6, 'PODCAST'],
+            [7, 'TUNER'], [8, 'METRONOME'], [9, 'POCKET STUDIO'], [10, 'POCKET STUDIO, TUNER'], [11, 'POCKET STUDIO, METRONOME']] },
+        /* 2 (88.2 kHz) and 4 (176.4 kHz) exist on the wire but not on the X8's menu. The X8
+           refuses a change of SAMPLE while it is not stopped. */
+        { key: 'sample', number: 0x0101, menu: 'REC SETTINGS', name: 'SAMPLE', options: [[0, '44.1 kHz'], [1, '48 kHz'], [3, '96 kHz'], [5, '192 kHz']] },
+        { key: 'fileFormat', number: 0x0f03, menu: 'REC SETTINGS', name: 'FILE FORMAT', options: [[0, 'WAV'], [1, 'MP3']] },
+        /* One message for both: its values mean bit depths while FILE FORMAT is WAV and bit
+           rates while it is MP3. */
+        { key: 'bitDepth', number: 0x0f01, menu: 'REC SETTINGS', name: 'BIT DEPTH / BIT RATE', optionsBy: 'fileFormat', options: {
+            0: [[0, '16 bit'], [1, '24 bit'], [2, '32-bit float']],
+            1: [[0, '128 kbps'], [1, '192 kbps'], [2, '256 kbps'], [3, '320 kbps']] } },
+        /* Turning REC PAUSE off also turns AUTO REC and PRE REC off on the X8. */
+        { key: 'recPause', number: 0x0f02, menu: 'REC SETTINGS', name: 'REC PAUSE', options: OFF_ON },
+        { key: 'lowCut', number: 0x0a02, menu: 'INPUT SETTINGS', name: 'LOW CUT', per: 'track', count: 6, extra: [0],
+            options: [[0, 'OFF'], [1, '40 Hz'], [2, '80 Hz'], [3, '120 Hz'], [4, '220 Hz']] },
+        { key: 'gainRange', number: 0x0ff2, menu: 'INPUT SETTINGS', name: 'GAIN', per: 'input', count: 6, options: [[0, 'LOW'], [1, 'HIGH']] },
+        /* Inputs 3 to 6 only: argument 1 is 0 for input 3. */
+        { key: 'micLine', number: 0x0ff1, menu: 'INPUT SETTINGS', name: 'INPUT', per: 'input', count: 4, first: 3, options: [[1, 'MIC'], [0, 'LINE']] },
+        { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON }
+    ];
+
+    /* The packet that asks the X8 to change one of SETTINGS. `index` is the track or input
+       from 0, for a setting with `per`. */
+    function changeSetting(setting, value, index) {
+        return setSetting(setting.number, setting.per ? [index, value].concat(setting.extra || []) : [value]);
+    }
+
+    /* What a 'setting' packet from the X8 says about one of SETTINGS: { setting, index,
+       value }, with index 0 for a setting without `per`. Null for any other setting, and for
+       a track or input that the setting does not have. */
+    function readSetting(parsed) {
+        const setting = SETTINGS.find(function (row) { return row.number === parsed.number; });
+        if (!setting) return null;
+        if (!setting.per) return { setting: setting, index: 0, value: parsed.values[0] & 0xff };
+        const index = parsed.values[0] & 0x3f;
+        return index < setting.count ? { setting: setting, index: index, value: parsed.values[1] & 0xff } : null;
+    }
+
+    /* The GAIN of tracks 1 to 6 in one message, each in steps of 0.5 dB from 0. The X8
+       limits each to its track's maximum (0x0B01), and skips a track that has AUTO GAIN on.
+       All six go together, so the caller sends back the values it has for the others. */
+    const TRACK_GAINS = 0x0b00;
+    const TRACK_GAIN_LIMITS = 0x0b01;
+    function setTrackGains(gains) {
+        return packet(CLASS.SETTING, KIND.SET, u16(TRACK_GAINS).concat(gains.slice(0, 6)));
+    }
+
     /* Ask for the current take's file name. Payload-class requests use the "set" kind. */
     function getFileName() {
         return packet(CLASS.PAYLOAD, KIND.SET, [PAYLOAD.FILE_NAME]);
@@ -273,6 +336,10 @@
         if (kind !== KIND.FROM_X8) return { type: 'other', bytes: bytes };
         if (classByte === CLASS.SETTING) {
             const number = readU16(bytes, 4);
+            /* Six tracks' GAIN, or each one's maximum: 8 bytes, of which tracks 1 to 6 are used. */
+            if (number === TRACK_GAINS || number === TRACK_GAIN_LIMITS) {
+                return { type: number === TRACK_GAINS ? 'track-gains' : 'track-gain-limits', values: Array.from(bytes.slice(6, 12)) };
+            }
             if (number === BAT.STATUS) {
                 return {
                     type: 'bat-status', build: readU16(bytes, 6), screenOpen: (bytes[8] & 1) === 1,
@@ -551,6 +618,8 @@
         SERVICE: SERVICE, FIFO: FIFO, CREDITS: CREDITS,
         CLASS: CLASS, KIND: KIND, BUTTON: BUTTON, STATUS: STATUS, PAYLOAD: PAYLOAD, OUTPUT: OUTPUT, FLAG: FLAG,
         FIRST_GRANT: FIRST_GRANT, LATER_GRANT: LATER_GRANT, startUpRequests: startUpRequests,
+        SETTINGS: SETTINGS, changeSetting: changeSetting, readSetting: readSetting,
+        TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT: BAT, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,

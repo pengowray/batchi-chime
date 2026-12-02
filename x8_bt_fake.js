@@ -55,6 +55,15 @@
         dropped: 0,
         /* The time in the last accepted unlock. A later unlock needs a later time. */
         lastUnlockTime: 0,
+        /* TASCAM's own settings, as the X8 holds them: they stay over connections. `gains`
+           and `limits` are tracks 1 to 6 in steps of 0.5 dB. */
+        settings: {
+            app: 2, sample: 1, fileFormat: 0, bitDepth: 1, bitRate: 3, recPause: 0, speaker: 0,
+            lowCut: [0, 2, 0, 0, 0, 0], gainRange: [0, 0, 1, 1, 0, 0], micLine: [1, 1, 0, 1],
+            gains: [24, 24, 40, 41, 0, 0], limits: [72, 72, 70, 70, 70, 70]
+        },
+        /* True: sets of TASCAM's settings get no answer, as while the X8's worker is busy. */
+        dropSets: false,
         /* 0 to 8 eighths of full, 9 for USB power. */
         battery: 5,
         /* An answer to the keep-alive question: there must be none. */
@@ -403,8 +412,7 @@
                 else toPage(from(B.CLASS.STATUS, [bytes[4], bytes[5]]));
             } else if (classByte === B.CLASS.OUTPUT) {
                 if (bytes[4] === B.OUTPUT.ALL_STATUS) sendAllStatus();
-                /* Every setting: the open app stands for them here. */
-                else if (bytes[4] === B.OUTPUT.ALL_SETTINGS) toPage(from(B.CLASS.SETTING, [0x0d, 0x04, 0, 1]));
+                else if (bytes[4] === B.OUTPUT.ALL_SETTINGS) Object.keys(SETTING_NUMBERS).forEach(function (number) { sendSetting(Number(number)); });
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.INFO) {
                 sendDeviceInformation();
             } else if (classByte === B.CLASS.STATUS && bytes[4] === B.STATUS.KEEP_ALIVE) {
@@ -435,8 +443,67 @@
                         resultCount = (resultCount + 1) & 0xff;
                     }, fake.resultDelayMs));
                 }
+            } else if (classByte === B.CLASS.SETTING && SETTING_NUMBERS[number]) {
+                if (packetKind === B.KIND.GET) sendSetting(number);
+                else if (!fake.dropSets) changeSetting(bytes, number);
             } else if (classByte === B.CLASS.SETTING) {
                 refuse(bytes, 0xa5);
+            }
+        }
+
+        /* TASCAM's settings that the fake holds, by message number. `per` settings have a
+           value for each track or input; `max` is the limit a set value is held to. */
+        const SETTING_NUMBERS = {
+            0x0d04: { key: 'app', max: 11 }, 0x0101: { key: 'sample', max: 5 }, 0x0f03: { key: 'fileFormat', max: 1 },
+            0x0f01: { key: 'bitDepth' }, 0x0f02: { key: 'recPause', max: 1 }, 0x0f11: { key: 'speaker', max: 1 },
+            0x0a02: { key: 'lowCut', per: 6, max: 4 }, 0x0ff2: { key: 'gainRange', per: 6, max: 1 }, 0x0ff1: { key: 'micLine', per: 4, max: 1 },
+            0x0b00: { key: 'gains' }
+        };
+
+        /* What the X8 sends for a setting: after a change, for a get, and for all of them. */
+        function sendSetting(number, index) {
+            const held = fake.settings;
+            const row = SETTING_NUMBERS[number];
+            const head = [number >> 8, number & 0xff];
+            if (row.key === 'gains') {
+                toPage(from(B.CLASS.SETTING, [0x0b, 0x01].concat(held.limits, [0, 0])));
+                toPage(from(B.CLASS.SETTING, head.concat(held.gains, [0, 0])));
+            } else if (row.key === 'bitDepth') {
+                toPage(from(B.CLASS.SETTING, head.concat([0, held.fileFormat === 1 ? held.bitRate : held.bitDepth])));
+            } else if (row.per) {
+                const which = index === undefined ? held[row.key].map(function (value, i) { return i; }) : [index];
+                which.forEach(function (i) { toPage(from(B.CLASS.SETTING, head.concat([0, i, 0, held[row.key][i]]))); });
+            } else {
+                toPage(from(B.CLASS.SETTING, head.concat([0, held[row.key]])));
+            }
+        }
+
+        /* A set: the value is held to the setting's range, as the X8 does, and the X8 then
+           sends the setting. SAMPLE is refused unless the recorder is stopped. */
+        function changeSetting(bytes, number) {
+            const held = fake.settings;
+            const row = SETTING_NUMBERS[number];
+            if (row.key === 'sample' && transport !== 0x10) {
+                refuse(bytes, 0xa2);
+                return;
+            }
+            if (row.key === 'gains') {
+                held.gains = held.gains.map(function (old, i) { return Math.min(held.limits[i], bytes[6 + i]); });
+                sendSetting(number);
+            } else if (row.key === 'bitDepth') {
+                if (held.fileFormat === 1) held.bitRate = Math.min(3, bytes[7]);
+                else held.bitDepth = Math.min(2, bytes[7]);
+                sendSetting(number);
+            } else if (row.per) {
+                const index = bytes[7] & 0x3f;
+                if (index >= row.per) return;
+                held[row.key][index] = Math.min(row.max, bytes[9]);
+                sendSetting(number, index);
+            } else {
+                held[row.key] = Math.min(row.max, bytes[7]);
+                sendSetting(number);
+                /* The X8 follows a change of FILE FORMAT with the bit depth or bit rate. */
+                if (row.key === 'fileFormat') sendSetting(0x0f01);
             }
         }
 

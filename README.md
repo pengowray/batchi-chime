@@ -27,7 +27,7 @@ The page is published with GitHub Pages from `main`; `CNAME` gives it the addres
 
 `audiomothchime.js` and `audiomothchime_connector.js` are unmodified copies of Open Acoustic Devices' MIT-licensed library (`LICENSE-audiomoth.txt`).
 
-`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
+`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
 
 The chirp encoder has not been tried on a real PippyG. To test it:
 
@@ -60,6 +60,12 @@ To test a recording on any firmware, record the chime on the X8 at 192 kHz, copy
 ```bash
 cargo run --release -p chime --example decode_wav -- FILE.wav
 ```
+
+## X8 settings on the X8 Bluetooth tab
+
+The X8 settings section changes TASCAM's own settings, on any firmware: SAMPLE, FILE FORMAT, BIT DEPTH or BIT RATE and REC PAUSE (REC SETTINGS); each track's GAIN and LOW CUT, and each input's GAIN LOW or HIGH and MIC or LINE (INPUT SETTINGS); SPEAKER (I/O SETTINGS). The open app is shown with the recorder's state. The settings are rows of `X8Bluetooth.SETTINGS` in `x8_bt.js`, and `x8_bt_settings.js` draws the controls from that table. A setting is in the table only when the stock firmware and TASCAM's app agree on its message number and argument layout. Left out: phantom power, INPUT SELECT, STEREO LINK, AUTO GAIN, LIMITER and the monitor levels.
+
+A control shows the value the X8 last sent. A press asks the X8 for the change, and the control moves when the X8 answers. A refusal or no answer is said under the control, which keeps the X8's value.
 
 ## Remembered X8s
 

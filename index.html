@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=17">
+<link rel="stylesheet" href="setup.css?v=18">
 </head>
 <body>
 <main>
@@ -148,12 +148,15 @@
         </div>
         <p class="status one" id="bt-button-status" role="status"></p>
         <dl class="facts">
+          <dt>App</dt><dd id="bt-app"></dd>
           <dt>File</dt><dd id="bt-file"></dd>
           <dt>Recording time left</dt><dd id="bt-remaining"></dd>
           <dt>Battery</dt><dd id="bt-battery"></dd>
         </dl>
         <h3 id="bt-levels-label">Levels</h3>
         <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
+
+        <div id="bt-settings"></div>
 
         <label class="check with-value"><input id="bt-bat-on" type="checkbox"> Bat firmware commands <span id="bt-build"></span></label>
         <p class="note" id="bt-bat-note" role="status" hidden></p>
@@ -175,7 +178,6 @@
           <p class="status" id="bt-status" role="status"></p>
           <div class="slot" data-slot="location"></div>
         </div>
-        <!-- A section for the X8's own settings (TASCAM's app has 146) would go here. -->
       </div>
 
       <p class="note exception">This tab has never been tested with a real AK-BT1 adapter.</p>
@@ -306,8 +308,9 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=1"></script>
-<script src="x8_bt.js?v=4"></script>
-<script src="x8_bt_tab.js?v=7"></script>
+<script src="x8_bt.js?v=5"></script>
+<script src="x8_bt_settings.js?v=1"></script>
+<script src="x8_bt_tab.js?v=8"></script>
 <script src="setup.js?v=17"></script>
 </body>
 </html>

@@ -301,3 +301,23 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 #bt-lock .note { margin: 0 0 12px; font-weight: 600; }
 #bt-lock .note.error { color: var(--rec); }
 #bt-lock .note.quiet { color: var(--muted); font-weight: 400; }
+
+/* The X8 settings on the X8 Bluetooth tab: a closed group for each of the X8's menus. A
+   control shows the X8's own value. While a change is asked for and not yet answered, the
+   control is dimmed and the asked option has a dashed outline; the selection moves only
+   when the X8 answers. */
+.menu .choice.setting { margin: 0 0 12px; }
+.choice.setting[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
+.choice.setting[data-count="4"] { grid-template-columns: repeat(4, 1fr); }
+.choice.setting label.asked span { border-style: dashed; border-color: var(--accent); }
+[aria-busy="true"] { opacity: 0.6; }
+.setting-note { margin: -4px 0 12px; color: var(--rec); font-weight: 600; }
+.setting-note.wide { grid-column: 1 / -1; margin: 0; }
+/* A row for each track or input, a column for each setting. */
+.setting-table { display: grid; grid-template-columns: auto repeat(var(--columns), 1fr); gap: 6px 8px; align-items: center; margin: 0 0 16px; }
+.setting-head { color: var(--muted); font-size: 13px; }
+.setting-row { white-space: nowrap; }
+/* A track's GAIN: lower, the X8's value, higher. Tabular figures keep the buttons still. */
+.gain { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; }
+.gain .command { min-height: 44px; padding: 0; font-size: 18px; }
+.gain-value { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }

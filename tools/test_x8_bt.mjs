@@ -298,3 +298,60 @@ test('the status flags give locked and code needed, and unlock replies are read'
     }
     assert.deepEqual(B.UNLOCK, { WRONG_CODE: 0, UNLOCKED: 1, TIME_NOT_LATER: 2, NO_CODE_NEEDED: 3 });
 });
+
+test('the settings table: every number once, and options as value and name', () => {
+    const numbers = B.SETTINGS.map((setting) => setting.number);
+    assert.equal(new Set(numbers).size, numbers.length);
+    assert.deepEqual(B.SETTINGS.map((setting) => setting.key),
+        ['app', 'sample', 'fileFormat', 'bitDepth', 'recPause', 'lowCut', 'gainRange', 'micLine', 'speaker']);
+    for (const setting of B.SETTINGS) {
+        const lists = Array.isArray(setting.options) ? [setting.options] : Object.values(setting.options);
+        for (const list of lists) for (const [value, name] of list) {
+            assert.equal(typeof value, 'number');
+            assert.equal(typeof name, 'string');
+        }
+    }
+});
+
+const setting = (key) => B.SETTINGS.find((row) => row.key === key);
+
+test('a plain setting is changed with its value in argument 1', () => {
+    assert.equal(hex(B.changeSetting(setting('sample'), 5)), '44 52 30 41 01 01 00 05 00 00 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('fileFormat'), 1)), '44 52 30 41 0f 03 00 01 00 00 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('bitDepth'), 2)), '44 52 30 41 0f 01 00 02 00 00 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('recPause'), 1)), '44 52 30 41 0f 02 00 01 00 00 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('speaker'), 0)), '44 52 30 41 0f 11 00 00 00 00 00 00 00 00');
+});
+
+test('a setting for each track or input has the number from 0 in argument 1 and the value in argument 2', () => {
+    assert.equal(hex(B.changeSetting(setting('lowCut'), 3, 5)), '44 52 30 41 0a 02 00 05 00 03 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('gainRange'), 1, 2)), '44 52 30 41 0f f2 00 02 00 01 00 00 00 00');
+    // Input 3 is number 0 of MIC or LINE; 1 is MIC.
+    assert.equal(hex(B.changeSetting(setting('micLine'), 1, 0)), '44 52 30 41 0f f1 00 00 00 01 00 00 00 00');
+});
+
+test('settings packets from the X8 are read by the table, with 0x40 taken off a linked track', () => {
+    const read = (text) => {
+        const found = B.readSetting(B.parse(bytes(text)));
+        return found && [found.setting.key, found.index, found.value];
+    };
+    assert.deepEqual(read('44 52 30 20 0d 04 00 02 00 00 00 00 00 00'), ['app', 0, 2]);
+    assert.deepEqual(read('44 52 30 20 01 01 00 05 00 00 00 00 00 00'), ['sample', 0, 5]);
+    assert.deepEqual(read('44 52 30 20 0a 02 00 03 00 04 00 00 00 00'), ['lowCut', 3, 4]);
+    assert.deepEqual(read('44 52 30 20 0a 02 00 43 00 04 00 00 00 00'), ['lowCut', 3, 4]);
+    assert.deepEqual(read('44 52 30 20 0f f1 00 03 00 01 00 00 00 00'), ['micLine', 3, 1]);
+    // Input 5 of MIC or LINE does not exist, and 0x0FF0 (phantom) is not in the table.
+    assert.equal(read('44 52 30 20 0f f1 00 04 00 01 00 00 00 00'), null);
+    assert.equal(read('44 52 30 20 0f f0 00 00 00 01 00 00 00 00'), null);
+});
+
+test('track gains: six bytes in one message, and the X8\'s gains and limits are read', () => {
+    assert.equal(hex(B.setTrackGains([24, 24, 70, 0, 1, 2])), '44 52 30 41 0b 00 18 18 46 00 01 02 00 00');
+    assert.deepEqual(B.parse(bytes('44 52 30 20 0b 00 18 18 46 00 01 02 00 00')), { type: 'track-gains', values: [24, 24, 70, 0, 1, 2] });
+    assert.deepEqual(B.parse(bytes('44 52 30 20 0b 01 48 48 46 46 46 46 00 00')), { type: 'track-gain-limits', values: [72, 72, 70, 70, 70, 70] });
+});
+
+test('a refused setting names its number, for the control that asked', () => {
+    const refused = B.parse(B.changeSetting(setting('sample'), 5).map((b, i) => i === 3 ? 0xa2 : b));
+    assert.deepEqual([refused.type, refused.reason, refused.number], ['refused', 'not allowed now', 0x0101]);
+});

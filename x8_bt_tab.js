@@ -211,7 +211,11 @@
             });
         }
 
+        /* TASCAM's own settings (x8_bt_settings.js). */
+        const settings = window.X8BluetoothSettings.setUp(element('bt-settings'), send, function (name) { setText('bt-app', name); });
+
         function clearLive() {
+            settings.reset();
             setText('bt-transport', TEXT.none);
             element('bt-transport').dataset.state = '';
             setText('bt-counter', TEXT.none);
@@ -331,6 +335,9 @@
                 setText('bt-file', parsed.name || TEXT.none);
             } else if (parsed.type === 'meters') {
                 showLevels(parsed.inputs.concat(parsed.tracks), parsed.overload);
+            } else if (parsed.type === 'setting' || parsed.type === 'track-gains' || parsed.type === 'track-gain-limits'
+                || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number < B.BAT.STATUS)) {
+                settings.packet(parsed);
             } else if (parsed.type === 'battery') {
                 setText('bt-battery', TEXT.battery(parsed.level));
             } else if (parsed.type === 'bat-status') {
