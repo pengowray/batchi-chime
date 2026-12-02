@@ -2,7 +2,7 @@
 
 /* Plays chimes (unmodified AudioMoth library) and chirps (pippyg_chirp.js) from
    the three recorder tabs. Saved in this browser: the selected tab and the
-   PippyG and clock-set choices, the X8 code, and how the X8 tab's location is
+   PippyG and clock-set choices, the X8 code, and how the X8 tabs' location is
    updated from this device. Location and deployment ID are never saved, because a stale one would go
    into recordings without anyone noticing. */
 (function () {
@@ -849,16 +849,18 @@
        location stays as typed, and has no choice. */
     const followedLocation = {
         /* Set by setUpFollowLocation. `refresh` asks for a new location at a command's press.
-           `latest` gives the location to send, its accuracy in metres as GUANO takes it (null
+           It returns a promise that ends when the answer has come, or at once when no new
+           location is needed; the X8 Bluetooth tab waits for it. `latest` gives the location to send, its accuracy in metres as GUANO takes it (null
            for a typed location), and a note for the status line when this device gave no
            location in time. */
-        refresh: function () {},
+        refresh: function () { return Promise.resolve(); },
         latest: function (location) { return { latitude: location.latitude, longitude: location.longitude, accuracy: null, note: '' }; }
     };
     /* A location older than this is asked for again at a press, and noted if it is sent. */
     const LOCATION_FRESH_MS = 15000;
 
-    function setUpFollowLocation(panel) {
+    /* `currentPanel()` gives the panel of the tab that the location's fields are in now. */
+    function setUpFollowLocation(currentPanel) {
         const field = element('x8-loc');
         const locate = element('x8-locate');
         const choices = Array.from(document.querySelectorAll('input[name="x8-loc-mode"]'));
@@ -911,7 +913,7 @@
             show();
         }
         function lookUp(next) {
-            useLocation(panel, locate, 'x8-loc', function (position) {
+            useLocation(currentPanel(), locate, 'x8-loc', function (position) {
                 fixAt = Date.now();
                 accuracy = position.coords.accuracy;
                 setMode(next);
@@ -933,10 +935,15 @@
             });
         });
         followedLocation.refresh = function () {
-            if (!updating(mode) || Date.now() - fixAt < LOCATION_FRESH_MS) return;
+            if (!updating(mode) || Date.now() - fixAt < LOCATION_FRESH_MS) return Promise.resolve();
             /* The chime is built about 2 s after the press and takes the location shown then.
                A later answer still updates the field for the next command. */
-            navigator.geolocation.getCurrentPosition(showFix, function () {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: LOCATION_FRESH_MS });
+            return new Promise(function (resolve) {
+                navigator.geolocation.getCurrentPosition(function (position) {
+                    showFix(position);
+                    resolve();
+                }, resolve, { enableHighAccuracy: true, timeout: 15000, maximumAge: LOCATION_FRESH_MS });
+            });
         };
         followedLocation.latest = function (location) {
             /* The browser gives the radius that 95% of readings are within. GUANO's Loc Accuracy
@@ -994,6 +1001,12 @@
             tab.tabIndex = selected ? 0 : -1;
             element('panel-' + tab.dataset.tab).hidden = !selected;
             if (selected && moveFocus) tab.focus();
+        });
+        /* The two X8 tabs have the same Headphones while recording choice and the same
+           location field. Each is one element, which moves to the selected tab's place for it. */
+        document.querySelectorAll('[data-shared]').forEach(function (block) {
+            const slot = element('panel-' + name).querySelector('[data-slot="' + block.dataset.shared + '"]');
+            if (slot && block.parentNode !== slot) slot.append(block);
         });
         saved.tab = name;
         save();
@@ -1092,10 +1105,17 @@
     element('pg-locate').addEventListener('click', function () { useLocation(panels.pippyg, element('pg-locate'), 'pg-loc'); });
     element('am-random').addEventListener('click', useRandomId);
     ['x8', 'am', 'pg'].forEach(setUpClearLocation);
-    setUpFollowLocation(remotePanels[0]);
+    const bluetoothPanel = window.X8BluetoothTab.setUp({
+        readLocation: readLocation, followedLocation: followedLocation, muteChoice: muteChoice, showStatus: showStatus
+    });
+    setUpFollowLocation(function () { return saved.tab === 'x8bt' ? bluetoothPanel : remotePanels[0]; });
+    /* A location error on the X8 Bluetooth tab goes when the field changes. */
+    element('x8-loc').addEventListener('input', function () {
+        if (saved.tab === 'x8bt' && element('x8-loc').hasAttribute('aria-invalid')) showStatus(bluetoothPanel, '');
+    });
 
     showClock();
-    const isPanel = function (name) { return Object.prototype.hasOwnProperty.call(panels, name); };
+    const isPanel = function (name) { return tabs.some(function (tab) { return tab.dataset.tab === name; }); };
     /* The X8's QR code holds #x8, or #x8-493817 while the X8's Phone code switch is on,
        where the digits are the X8's code; capitals too, in case a reader changes the case.
        The code goes into its field and is saved as if typed, and leaves the address, so

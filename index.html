@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=10">
+<link rel="stylesheet" href="setup.css?v=12">
 </head>
 <body>
 <main>
@@ -19,6 +19,7 @@
 
   <div class="tabs" role="tablist" aria-label="Recorder">
     <button type="button" role="tab" id="tab-x8" aria-controls="panel-x8" data-tab="x8">Tascam X8</button>
+    <button type="button" role="tab" id="tab-x8bt" aria-controls="panel-x8bt" data-tab="x8bt">X8 Bluetooth</button>
     <button type="button" role="tab" id="tab-audiomoth" aria-controls="panel-audiomoth" data-tab="audiomoth">AudioMoth</button>
     <button type="button" role="tab" id="tab-pippyg" aria-controls="panel-pippyg" data-tab="pippyg">PippyG</button>
   </div>
@@ -30,12 +31,14 @@
       <button class="command" id="x8-start" type="button"></button>
       <button class="command" id="x8-stop" type="button"></button>
     </div>
-    <fieldset class="choice" id="x8-mute">
+    <div class="slot" data-slot="mute">
+    <fieldset class="choice" id="x8-mute" data-shared="mute">
       <legend>Headphones while recording</legend>
       <label><input type="radio" name="x8-mute" value="0" checked><span>X8&rsquo;s setting</span></label>
       <label><input type="radio" name="x8-mute" value="1"><span>Muted</span></label>
       <label><input type="radio" name="x8-mute" value="2"><span>Playing</span></label>
     </fieldset>
+    </div>
     <h3 id="x8-modes-label">Listening mode</h3>
     <div class="mode-buttons" role="group" aria-labelledby="x8-modes-label">
       <button class="command" type="button" data-mode="1">HET</button>
@@ -55,6 +58,8 @@
       </p>
     </div>
 
+    <div class="slot" data-slot="location">
+    <div id="x8-location" data-shared="location">
     <h3>Location for the recordings (optional)</h3>
     <div class="fields one">
       <label>Latitude, longitude
@@ -72,6 +77,8 @@
       <label><input type="radio" name="x8-loc-mode" value="send"><span>At each command</span></label>
       <label><input type="radio" name="x8-loc-mode" value="locked"><span>Locked</span></label>
     </fieldset>
+    </div>
+    </div>
     <label class="check" id="x8-send-accuracy-row" hidden><input id="x8-send-accuracy" type="checkbox"> Send accuracy to the X8 (bat firmware B293 or later)</label>
 
     <details>
@@ -96,6 +103,70 @@
     <footer>
       <p>Source code on GitHub: <a href="https://github.com/pengowray/oversample-tascam-firmware">X8 bat firmware</a> &middot; <a href="https://github.com/pengowray/batchi-chime">this page</a></p>
       <p><a href="https://github.com/OpenAcousticDevices/AudioMoth-Chime">AudioMoth chime format</a> by Open Acoustic Devices, used under the <a href="LICENSE-audiomoth.txt">MIT licence</a>.</p>
+    </footer>
+  </section>
+
+  <section id="panel-x8bt" role="tabpanel" aria-labelledby="tab-x8bt" hidden>
+    <p class="note" id="bt-unsupported" hidden>This browser has no Web Bluetooth: use the <a href="#x8">Tascam X8 tab</a>, or open this page in Chrome or Edge on Android or a computer.</p>
+    <div id="bt-supported">
+      <div class="link-row">
+        <p class="link-state" id="bt-link" role="status"></p>
+        <button class="link-button" id="bt-connect" type="button"></button>
+      </div>
+
+      <div id="bt-live" hidden>
+        <p class="transport"><span id="bt-transport"></span><span id="bt-counter"></span></p>
+        <div class="x8-buttons" role="group" aria-label="X8 buttons">
+          <button class="command" type="button" data-button="REC">REC</button>
+          <button class="command" type="button" data-button="HOME">HOME<small>stop</small></button>
+          <button class="command" type="button" data-button="PLAY">PLAY</button>
+          <button class="command" type="button" data-button="MARK">MARK</button>
+        </div>
+        <p class="status one" id="bt-button-status" role="status"></p>
+        <dl class="facts">
+          <dt>File</dt><dd id="bt-file"></dd>
+          <dt>Recording time left</dt><dd id="bt-remaining"></dd>
+        </dl>
+        <h3 id="bt-levels-label">Levels</h3>
+        <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
+
+        <h3 class="with-value">Bat commands <span id="bt-build"></span></h3>
+        <p class="note" id="bt-bat-note" role="status" hidden></p>
+        <div id="bt-bat" hidden>
+          <button class="send" id="bt-clock" type="button">Set X8 clock</button>
+          <div class="remote-buttons">
+            <button class="command" id="bt-start" type="button">Start recording</button>
+            <button class="command" id="bt-stop" type="button">Stop recording</button>
+          </div>
+          <div class="slot" data-slot="mute"></div>
+          <h3 id="bt-modes-label">Listening mode</h3>
+          <div class="mode-buttons" role="group" aria-labelledby="bt-modes-label">
+            <button class="command" type="button" data-mode="1">HET</button>
+            <button class="command" type="button" data-mode="2">COMB</button>
+            <button class="command" type="button" data-mode="3">FD</button>
+            <button class="command" type="button" data-mode="4">TE</button>
+            <button class="command" type="button" data-mode="6">1:1</button>
+          </div>
+          <p class="status" id="bt-status" role="status"></p>
+          <div class="slot" data-slot="location"></div>
+        </div>
+        <!-- A section for the X8's own settings (TASCAM's app has 146) would go here. -->
+      </div>
+
+      <p class="note exception">This tab has never been tested with a real AK-BT1 adapter.</p>
+      <details>
+        <summary>Setup and problems</summary>
+        <ul class="help">
+          <li>Adapter: the AK-BT1 must be fitted to the X8, with the X8&rsquo;s Bluetooth turned on.</li>
+          <li>Browser: Chrome or Edge on Android or a computer. Not iPhone.</li>
+          <li>X8 buttons: REC, HOME, PLAY and MARK work with any X8 firmware.</li>
+          <li>Bat commands: need bat firmware B298 or later, and BAT DETECTOR open on the X8.</li>
+          <li>X8 code: not used over Bluetooth.</li>
+        </ul>
+      </details>
+    </div>
+    <footer>
+      <p>Source code on GitHub: <a href="https://github.com/pengowray/oversample-tascam-firmware">X8 bat firmware</a> &middot; <a href="https://github.com/pengowray/batchi-chime">this page</a></p>
     </footer>
   </section>
 
@@ -209,6 +280,8 @@
 <script src="audiomothchime_connector.js?v=4"></script>
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
-<script src="setup.js?v=11"></script>
+<script src="x8_bt.js?v=1"></script>
+<script src="x8_bt_tab.js?v=1"></script>
+<script src="setup.js?v=12"></script>
 </body>
 </html>

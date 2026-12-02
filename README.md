@@ -1,10 +1,11 @@
 # Bat recorder setup by sound
 
-A static page for a phone, published at [remote.oversample.com](https://remote.oversample.com/). It sets a bat recorder's clock and settings by playing sound at it.
+A static page for a phone, published at [remote.oversample.com](https://remote.oversample.com/). It sets a bat recorder's clock and settings by playing sound at it. One tab controls a Tascam X8 over Bluetooth instead.
 
 | Tab | Sound | Sends |
 |---|---|---|
 | Tascam X8 | AudioMoth chime, after a tone for the remote | Date, time and UTC offset; a command (set clock, start or stop recording, or a listening mode); optional location |
+| X8 Bluetooth | None: Web Bluetooth to the X8's AK-BT1 adapter (Chrome or Edge, on Android or a computer) | REC, HOME, PLAY and MARK presses; with bat firmware B298 or later, the same commands and location as the Tascam X8 tab. Shows the X8's state, counter, file name, recording time left and levels |
 | AudioMoth | AudioMoth chime, with an optional tone first | The same, plus optional location and deployment ID |
 | PippyG | Our own encoder for the PippyG's chirp (`pippyg_chirp.js`) | Device ID, location, date and time, wake and sleep times, recording mode, trigger level, recording length |
 
@@ -20,11 +21,13 @@ Then open <http://localhost:8743/>. To use it on a phone, publish this folder on
 
 When you change a CSS or JS file, raise the `?v=` number on every link to it in `index.html`. GitHub Pages lets browsers keep each file for 10 minutes, so without the new number a phone can show the new page with the old script and stylesheet.
 
-The page is published with GitHub Pages from `main`; `CNAME` gives it the address remote.oversample.com. The X8's SETTINGS, Phone tab shows a QR code for `https://remote.oversample.com/#x8`, which opens the Tascam X8 tab.
+The page is published with GitHub Pages from `main`; `CNAME` gives it the address remote.oversample.com. The X8's SETTINGS, Phone tab shows a QR code for `https://remote.oversample.com/#x8`, which opens the Tascam X8 tab. `#x8bt` opens the X8 Bluetooth tab.
 
 ## Files
 
 `audiomothchime.js` and `audiomothchime_connector.js` are unmodified copies of Open Acoustic Devices' MIT-licensed library (`LICENSE-audiomoth.txt`).
+
+`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
 
 The chirp encoder has not been tried on a real PippyG. To test it:
 
@@ -56,6 +59,18 @@ To test a recording on any firmware, record the chime on the X8 at 192 kHz, copy
 
 ```bash
 cargo run --release -p chime --example decode_wav -- FILE.wav
+```
+
+## The X8 Bluetooth tab
+
+The tab has not been tried with a real AK-BT1. The protocol was read from TASCAM's stock firmware; the notes are in `work/notes/bluetooth-messages.md` of the firmware's working folder. REC, HOME, PLAY and MARK are TASCAM's own remote buttons and need no bat firmware. The bat commands use three message numbers that bat firmware B298 adds (0x4240 status, 0x4241 command, 0x4242 location); the page asks for the status on connecting and hides the commands when the X8 refuses it. The location field and the Headphones while recording choice are the same elements as on the Tascam X8 tab, moved to whichever of the two tabs is open. No X8 code is used over Bluetooth.
+
+To try the tab with no adapter, open `http://localhost:8743/?fake-x8#x8bt`. `?fake-x8=stock` is an X8 without bat firmware, `?fake-x8=silent` one that never answers the bat packets, and `?fake-x8=unsupported` a browser without Web Bluetooth. In the browser console, `FakeX8` has switches for the rest: `FakeX8.nextResult = 5`, `FakeX8.screenOpen = false`, `FakeX8.givesResults = false`, `FakeX8.drop()`.
+
+Whether the AK-BT1 wants the serial port service's flow control is not known. It is off; `?x8-credits` turns it on.
+
+```bash
+node --test tools/test_x8_bt.mjs
 ```
 
 ## History

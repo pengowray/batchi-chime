@@ -1,0 +1,239 @@
+'use strict';
+
+/* A fake X8 for trying the X8 Bluetooth tab in a browser with no AK-BT1. The page loads
+   this file only when its address has ?fake-x8, so the published page never runs it.
+
+     ?fake-x8              an X8 with bat firmware B298
+     ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
+     ?fake-x8=silent       never answers the bat packets
+     ?fake-x8=unsupported  as a browser with no Web Bluetooth
+
+   It replaces X8Bluetooth.connect and X8Bluetooth.supported. Packets cross in both
+   directions as the same frames a real link carries, through X8Bluetooth.link. How the
+   fake reacts to buttons is made up for the test; only the packet layouts follow the X8.
+   window.FakeX8 has switches for the browser console, listed at the end of this file. */
+(function () {
+    const B = window.X8Bluetooth;
+    const kind = new URLSearchParams(location.search).get('fake-x8') || 'bat';
+
+    const fake = {
+        firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
+        build: 298,
+        screenOpen: true,
+        mode: 1,
+        /* The result code for the next bat command, in place of the fake's own choice. */
+        nextResult: null,
+        /* False: accept a command and then never give its result. */
+        givesResults: true,
+        resultDelayMs: 700,
+        /* 'NotFoundError' is what a browser gives when the chooser is closed. */
+        connectError: null,
+        name: 'Portacapture X8',
+        keepAliveAnswers: 0,
+        lastLocation: null,
+        lastCommand: null,
+        drop: function () {},
+        press: function () {}
+    };
+
+    B.supported = function () { return kind !== 'unsupported'; };
+
+    B.connect = function (handlers) {
+        return new Promise(function (resolve, reject) {
+            setTimeout(function () {
+                if (fake.connectError) {
+                    const error = new Error(fake.connectError === 'NotFoundError' ? 'User cancelled the requestDevice() chooser.' : 'GATT Server is disconnected.');
+                    error.name = fake.connectError;
+                    reject(error);
+                    return;
+                }
+                resolve(open(handlers));
+            }, 400);
+        });
+    };
+
+    function open(handlers) {
+        let up = true;
+        let transport = 0x10;
+        let seconds = 0;
+        let take = 12;
+        let remaining = 7980;
+        let result = 0;
+        let resultCount = 0;
+        let resultMode = 0;
+        const timers = [];
+
+        /* The page's side of the link. What it writes arrives at the fake as frames. */
+        const fromPage = new B.FrameReader();
+        const page = B.link(function (frame) {
+            if (!up) return Promise.reject(new Error('GATT Server is disconnected.'));
+            fromPage.push(frame).forEach(function (bytes) { setTimeout(function () { if (up) react(bytes); }, 20); });
+            return Promise.resolve();
+        }, handlers);
+
+        /* The X8 puts 4 spare bytes after the 14, and a notification can end anywhere. */
+        function toPage(packet, payload) {
+            const bytes = Uint8Array.from([].concat(Array.from(packet), payload || [0, 0, 0, 0]));
+            const frame = B.frame(bytes);
+            for (let i = 0; i < frame.length; i += 7) page.receive(frame.slice(i, i + 7));
+        }
+
+        function from(classByte, rest) {
+            const bytes = new Uint8Array(B.PACKET_LENGTH);
+            bytes.set([0x44, 0x52, classByte, B.KIND.FROM_X8]);
+            bytes.set(rest, 4);
+            return bytes;
+        }
+
+        const u32 = function (value) { return [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff]; };
+
+        function refuse(bytes, code) {
+            const reply = Uint8Array.from(bytes.slice(0, B.PACKET_LENGTH));
+            reply[3] = code;
+            toPage(reply);
+        }
+
+        function sendTransport() {
+            toPage(from(B.CLASS.STATUS, [B.STATUS.TRANSPORT, transport]));
+            sendRemaining();
+        }
+        function sendCounter() {
+            toPage(from(B.CLASS.STATUS, [B.STATUS.COUNTER, 3].concat(u32(seconds), u32(seconds + 3600))));
+        }
+        function sendRemaining() {
+            toPage(from(B.CLASS.STATUS, [B.STATUS.REMAINING].concat(u32(remaining))));
+        }
+        function sendFileName() {
+            const name = '261203_' + String(take).padStart(4, '0') + '.wav';
+            const payload = [];
+            for (let i = 0; i < name.length; i += 1) payload.push(name.charCodeAt(i) & 0xff, name.charCodeAt(i) >> 8);
+            toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.FILE_NAME, 0, 0, 0, 0, 0, 0, 0, 0, payload.length]), payload);
+        }
+        function sendMeters() {
+            const payload = [];
+            const live = transport !== 0x10;
+            for (let i = 0; i < 24; i += 1) {
+                let level = live && i < 12 ? Math.round(30 + 40 * Math.abs(Math.sin(Date.now() / 700 + i))) : 0;
+                if (i === 1 && live && Math.floor(Date.now() / 3000) % 2 === 0) level = 0x80 | 99;
+                payload.push(level);
+            }
+            toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.METERS, 0, 50, 50, 50, 99, 0, 0, 0, 24]), payload);
+        }
+        function sendBatStatus() {
+            toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, fake.screenOpen ? 1 : 0, fake.mode, result, resultCount, resultMode]));
+        }
+
+        function setTransport(next) {
+            if (next === transport) return;
+            if (next === 0x82 && transport !== 0x81) { take += 1; seconds = 0; sendFileName(); }
+            if (next === 0x81) { take += 1; seconds = 0; sendFileName(); }
+            if (next === 0x11 && transport === 0x10) seconds = 0;
+            transport = next;
+            sendTransport();
+            sendCounter();
+        }
+
+        function pressButton(number) {
+            if (number === B.BUTTON.REC) setTransport(transport === 0x81 ? 0x82 : transport === 0x82 ? 0x82 : 0x81);
+            else if (number === B.BUTTON.HOME) setTransport(0x10);
+            else if (number === B.BUTTON.PLAY) setTransport(transport === 0x11 ? 0x12 : 0x11);
+            else if (number === B.BUTTON.MARK) return transport === 0x82;
+            return true;
+        }
+
+        function batResult(command, argument) {
+            const C = B.BAT_COMMAND;
+            if (command === C.START) {
+                if (transport === 0x82) return 2;
+                setTransport(0x82);
+                return 1;
+            }
+            if (command === C.STOP) {
+                if (transport !== 0x82 && transport !== 0x81) return 4;
+                setTransport(0x10);
+                return 3;
+            }
+            if (command === C.SET_CLOCK) return transport === 0x82 ? 10 : 9;
+            if (command === C.LISTEN) {
+                resultMode = argument;
+                if ([1, 2, 3, 4, 6].indexOf(argument) < 0) return 13;
+                fake.mode = argument;
+                return 12;
+            }
+            return 8;
+        }
+
+        function react(bytes) {
+            if (bytes[0] !== 0x44 || bytes[1] !== 0x52) return;
+            const classByte = bytes[2];
+            const packetKind = bytes[3];
+            const number = (bytes[4] << 8) | bytes[5];
+            if (classByte === B.CLASS.BUTTON) {
+                if (!pressButton(number)) refuse(bytes, 0xa2);
+            } else if (classByte === B.CLASS.STATUS && packetKind === B.KIND.GET) {
+                if (bytes[4] === B.STATUS.TRANSPORT) toPage(from(B.CLASS.STATUS, [B.STATUS.TRANSPORT, transport]));
+                else if (bytes[4] === B.STATUS.COUNTER) sendCounter();
+                else if (bytes[4] === B.STATUS.REMAINING) sendRemaining();
+                else refuse(bytes, 0xa5);
+            } else if (classByte === B.CLASS.STATUS && bytes[4] === B.STATUS.KEEP_ALIVE) {
+                fake.keepAliveAnswers += 1;
+            } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
+                sendFileName();
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.LOCATION) {
+                if (fake.firmware === 'silent') return;
+                if (fake.firmware === 'stock') { refuse(bytes, 0xa5); return; }
+                if (number === B.BAT.STATUS) {
+                    sendBatStatus();
+                } else if (number === B.BAT.LOCATION) {
+                    fake.lastLocation = Array.from(bytes.slice(6, 14));
+                    const reply = Uint8Array.from(bytes.slice(0, B.PACKET_LENGTH));
+                    reply[3] = B.KIND.FROM_X8;
+                    toPage(reply);
+                } else {
+                    const view = new DataView(Uint8Array.from(bytes).buffer);
+                    fake.lastCommand = { unixTime: view.getUint32(6), utcOffsetMinutes: view.getInt16(10), command: bytes[12], argument: bytes[13] };
+                    toPage(from(B.CLASS.SETTING, [0x42, 0x41, fake.screenOpen ? 1 : 0]));
+                    if (!fake.screenOpen || !fake.givesResults) return;
+                    timers.push(setTimeout(function () {
+                        const own = batResult(bytes[12], bytes[13]);
+                        result = fake.nextResult === null ? own : fake.nextResult;
+                        fake.nextResult = null;
+                        resultCount = (resultCount + 1) & 0xff;
+                    }, fake.resultDelayMs));
+                }
+            } else if (classByte === B.CLASS.SETTING) {
+                refuse(bytes, 0xa5);
+            }
+        }
+
+        function close() {
+            if (!up) return;
+            up = false;
+            timers.forEach(function (timer) { clearInterval(timer); clearTimeout(timer); });
+            if (handlers.disconnected) handlers.disconnected();
+        }
+
+        timers.push(setInterval(function () {
+            if (transport === 0x82 || transport === 0x11) {
+                seconds += 1;
+                if (transport === 0x82) remaining -= 1;
+                sendCounter();
+                if (transport === 0x82 && seconds % 10 === 0) sendRemaining();
+            }
+        }, 1000));
+        timers.push(setInterval(sendMeters, 200));
+        timers.push(setInterval(function () {
+            toPage(Uint8Array.from([0x44, 0x52, B.CLASS.STATUS, B.KIND.KEEP_ALIVE, B.STATUS.KEEP_ALIVE, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        }, 5000));
+
+        /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
+           button on the fake itself, as a person at the X8 would. Also settable: firmware,
+           screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError. */
+        fake.drop = close;
+        fake.press = pressButton;
+
+        return { send: page.send, disconnect: close, name: fake.name };
+    }
+
+    window.FakeX8 = fake;
+}());

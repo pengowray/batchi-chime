@@ -1,0 +1,443 @@
+'use strict';
+
+/* The X8 Bluetooth tab: a remote for the Tascam X8 through its AK-BT1 adapter, with
+   x8_bt.js for the packets. setup.js calls X8BluetoothTab.setUp once, with the location
+   and headphones code that this tab shares with the Tascam X8 tab.
+
+   Nothing here has been tried against an AK-BT1. Not known until then:
+   - Whether the adapter wants the serial port service's flow control (credits). It is off;
+     add ?x8-credits to the page's address to turn it on for a test.
+   - Whether the X8 sends its state unasked after connecting, so the page asks for it.
+   - Which of the counter's two values is the take's elapsed time. The first is shown.
+   - The byte order of the file name's UTF-16 text (x8_bt.js assumes low byte first).
+   - What the 12 levels are (six inputs and six tracks, perhaps), and whether bit 7 of the
+     first six is overload.
+
+   ?fake-x8 in the address loads x8_bt_fake.js, a fake X8 for trying the tab in a browser. */
+(function () {
+    const B = window.X8Bluetooth;
+    const query = new URLSearchParams(location.search);
+
+    const TEXT = {
+        connect: 'Connect to X8',
+        disconnect: 'Disconnect',
+        notConnected: 'Not connected',
+        connecting: 'Connecting…',
+        connected: function (name) { return name ? 'Connected to ' + name : 'Connected'; },
+        lost: 'Connection lost: press Connect to X8.',
+        failed: function (message) { return 'Could not connect: ' + message + ' Try again.'; },
+        transport: { stopped: 'Stopped', standby: 'Standby', recording: 'Recording', playing: 'Playing', paused: 'Paused' },
+        transportOther: function (code) { return 'State 0x' + code.toString(16).toUpperCase().padStart(2, '0'); },
+        /* A value that the X8 has not sent. */
+        none: '–',
+        over: 'OVER',
+        levelRows: ['1 to 6', '7 to 12'],
+        build: function (build) { return 'bat firmware B' + build; },
+        batChecking: 'Checking the X8’s bat firmware…',
+        batAbsent: 'Needs bat firmware B298 or later. This X8 has an older build, or TASCAM’s own firmware.',
+        batSilent: 'No answer from the X8 about its bat firmware. Asking again every 2 seconds.',
+        screenClosed: 'BAT DETECTOR is not open on the X8: open it to use the bat commands.',
+        mode: function (name) { return 'Listening mode ' + name; },
+        locating: function (name) { return name + ': getting this device’s location…'; },
+        waiting: function (name) { return name + ': sent, waiting for the X8…'; },
+        noResult: function (name) { return name + ': no result from the X8 in 8 seconds. Check the X8’s screen, then try again.'; },
+        refused: function (name, reason) {
+            if (reason === 'unknown') return name + ': the X8 does not know this command. Update the bat firmware.';
+            return name + ': the X8 refused (' + reason + ').';
+        },
+        notOpen: function (name) { return name + ': BAT DETECTOR is not open on the X8. Open it, then try again.'; },
+        notSent: function (name) { return name + ': not sent. The connection to the X8 failed.'; },
+        unknownResult: function (code) { return 'Result ' + code + ' from the X8 is newer than this page. Reload the page.'; }
+    };
+
+    /* The bat firmware's result codes, worded after the notices on the X8's own screen
+       (result_lines in the firmware's screen/pages.rs). `error` results are shown as errors.
+       `mode` is the listening mode's name for results 12 and 13. */
+    const RESULTS = {
+        1: { text: 'Recording started.' },
+        2: { text: 'The X8 was already recording.' },
+        3: { text: 'Recording stopped.' },
+        4: { text: 'The X8 was already stopped.' },
+        5: { text: 'Cannot start: recording guide is on. Turn it off in MANUAL.', error: true },
+        6: { text: 'Cannot start: MANUAL settings page is open on the X8. Press PLAY, close it.', error: true },
+        7: { text: 'The X8’s recorder did not respond within 5 s.', error: true },
+        8: { text: 'Unknown command. Update the bat firmware on the X8.', error: true },
+        9: { text: 'X8 clock set.' },
+        10: { text: 'The X8 clock will be set when recording stops.' },
+        11: { text: 'Could not set the X8 clock. Try again.', error: true },
+        12: { text: function (mode) { return 'Listening mode set to ' + mode + '.'; } },
+        13: { text: function (mode) { return mode + ' is not offered on this X8.'; }, error: true }
+    };
+    const MODE_NAMES = { 1: 'HET', 2: 'COMB', 3: 'FD', 4: 'TE', 5: 'PITCH', 6: '1:1' };
+
+    const REPLY_WAIT_MS = 2000;
+    const STATUS_EVERY_MS = 2000;
+    const RESULT_POLL_MS = 500;
+    const RESULT_WAIT_MS = 8000;
+    /* The Tascam X8 tab's chime starts about 2 s after the press, which gives a location
+       asked for at the press time to arrive. Here the command would go at once, so it
+       waits this long at most for the location. */
+    const LOCATION_WAIT_MS = 3000;
+
+    const element = function (id) { return document.getElementById(id); };
+
+    function setUp(shared) {
+        const section = element('panel-x8bt');
+        /* What setup.js's location code needs of a tab: where its fields are, a status line
+           for errors, and a send button to hold back during a lookup. This tab's commands
+           wait for the lookup themselves, so nothing is held back. */
+        const panel = { section: section, status: element('bt-status'), button: { disabled: false }, idleText: function () { return ''; } };
+
+        if (query.has('fake-x8')) {
+            /* Not on the published page's own address: only a test asks for the fake. */
+            const script = document.createElement('script');
+            script.src = 'x8_bt_fake.js';
+            script.onload = showSupport;
+            document.head.append(script);
+        }
+
+        function showSupport() {
+            const supported = B.supported();
+            element('bt-unsupported').hidden = supported;
+            element('bt-supported').hidden = !supported;
+        }
+
+        /* One connection's state. `link` is null when not connected. */
+        let link = null;
+        let linkState = 'none'; /* none, connecting, connected, lost, failed */
+        let failure = '';
+        /* Goes up at each connect and disconnect, so that a wait which began on an earlier
+           connection can tell and stop. */
+        let session = 0;
+        /* unknown, present, absent (refused as unknown), silent (no answer) */
+        let bat = 'unknown';
+        let batStatus = null;
+        let busy = false;
+        let statusTimer = null;
+        const waits = [];
+
+        /* The level meters, built once and updated in place. */
+        const meters = [];
+        TEXT.levelRows.forEach(function (label, row) {
+            const name = document.createElement('span');
+            name.className = 'meter-row';
+            name.textContent = label;
+            element('bt-meters').append(name);
+            for (let i = 0; i < 6; i += 1) {
+                const cell = document.createElement('span');
+                cell.className = 'meter';
+                const over = document.createElement('span');
+                over.className = 'over';
+                const track = document.createElement('span');
+                track.className = 'track';
+                const bar = document.createElement('span');
+                bar.className = 'bar';
+                const value = document.createElement('span');
+                value.className = 'value';
+                track.append(bar);
+                cell.append(over, track, value);
+                element('bt-meters').append(cell);
+                meters[row * 6 + i] = { cell: cell, over: over, bar: bar, value: value };
+            }
+        });
+
+        function setText(id, text) {
+            const target = element(id);
+            if (target.textContent !== text) target.textContent = text;
+        }
+
+        function durationText(seconds) {
+            const pad = function (value) { return String(value).padStart(2, '0'); };
+            return Math.floor(seconds / 3600) + ':' + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60);
+        }
+
+        function remainingText(seconds) {
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor(seconds / 60) % 60;
+            if (hours > 0) return hours + ' h ' + minutes + ' min';
+            return minutes > 0 ? minutes + ' min' : seconds + ' s';
+        }
+
+        function showLevels(levels, overload) {
+            meters.forEach(function (meter, i) {
+                const known = levels !== null;
+                const over = known && i < 6 && overload[i];
+                meter.bar.style.height = known ? Math.min(99, levels[i]) / 99 * 100 + '%' : '0';
+                meter.cell.classList.toggle('overload', over);
+                const overText = over ? TEXT.over : '';
+                if (meter.over.textContent !== overText) meter.over.textContent = overText;
+                const text = known ? String(levels[i]) : TEXT.none;
+                if (meter.value.textContent !== text) meter.value.textContent = text;
+            });
+        }
+
+        function clearLive() {
+            setText('bt-transport', TEXT.none);
+            element('bt-transport').dataset.state = '';
+            setText('bt-counter', TEXT.none);
+            setText('bt-file', TEXT.none);
+            setText('bt-remaining', TEXT.none);
+            setText('bt-button-status', '');
+            element('bt-button-status').classList.remove('error');
+            showLevels(null);
+            shared.showStatus(panel, '');
+        }
+
+        /* Everything that follows from the connection and the bat firmware check. Live
+           values are written by the packet handler, not here. */
+        function show() {
+            const connected = linkState === 'connected';
+            const state = element('bt-link');
+            state.textContent = connected ? TEXT.connected(link.name) : linkState === 'connecting' ? TEXT.connecting
+                : linkState === 'lost' ? TEXT.lost : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
+            state.classList.toggle('error', linkState === 'lost' || linkState === 'failed');
+            const button = element('bt-connect');
+            button.textContent = connected ? TEXT.disconnect : TEXT.connect;
+            button.classList.toggle('primary', !connected);
+            button.disabled = linkState === 'connecting';
+            element('bt-live').hidden = !connected;
+
+            const present = bat === 'present';
+            element('bt-bat').hidden = !present;
+            setText('bt-build', present ? TEXT.build(batStatus.build) : '');
+            const note = bat === 'unknown' ? TEXT.batChecking : bat === 'absent' ? TEXT.batAbsent : bat === 'silent' ? TEXT.batSilent
+                : !batStatus.screenOpen ? TEXT.screenClosed : '';
+            element('bt-bat-note').hidden = note === '';
+            setText('bt-bat-note', note);
+            section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) { command.disabled = busy; });
+            /* The listening mode the X8 reports is marked on its own button. */
+            section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
+                modeButton.setAttribute('aria-pressed', String(present && Number(modeButton.dataset.mode) === batStatus.mode));
+            });
+        }
+
+        function send(bytes) {
+            return link ? link.send(bytes) : Promise.reject(new Error('not connected'));
+        }
+
+        /* Sends `bytes` and gives the first packet from the X8 that `match` accepts, or null
+           after `ms`, a failed write or a disconnect. A settings section would use this too. */
+        function request(bytes, match, ms) {
+            return new Promise(function (resolve) {
+                const wait = { match: match, resolve: resolve, timer: null };
+                wait.done = function (parsed) {
+                    clearTimeout(wait.timer);
+                    const at = waits.indexOf(wait);
+                    if (at >= 0) waits.splice(at, 1);
+                    resolve(parsed);
+                };
+                wait.timer = setTimeout(function () { wait.done(null); }, ms);
+                waits.push(wait);
+                send(bytes).catch(function () { wait.done(null); });
+            });
+        }
+
+        function settingReply(type, number) {
+            return function (parsed) {
+                return parsed.type === type || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number === number);
+            };
+        }
+
+        function askBatStatus() {
+            return request(B.batStatus(), settingReply('bat-status', B.BAT.STATUS), REPLY_WAIT_MS);
+        }
+
+        function onPacket(parsed) {
+            if (parsed.type === 'transport') {
+                setText('bt-transport', TEXT.transport[parsed.state] || TEXT.transportOther(parsed.code));
+                element('bt-transport').dataset.state = parsed.state;
+            } else if (parsed.type === 'counter') {
+                setText('bt-counter', durationText(parsed.seconds[0]));
+            } else if (parsed.type === 'remaining') {
+                setText('bt-remaining', remainingText(parsed.seconds));
+            } else if (parsed.type === 'file-name') {
+                setText('bt-file', parsed.name || TEXT.none);
+            } else if (parsed.type === 'meters') {
+                showLevels(parsed.levels, parsed.overload);
+            } else if (parsed.type === 'bat-status') {
+                bat = 'present';
+                batStatus = parsed;
+                show();
+            } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.BUTTON) {
+                const name = Object.keys(B.BUTTON).find(function (key) { return B.BUTTON[key] === parsed.number; }) || 'Button';
+                setText('bt-button-status', TEXT.refused(name, parsed.reason));
+                element('bt-button-status').classList.add('error');
+            }
+            waits.slice().forEach(function (wait) {
+                if (wait.match(parsed)) wait.done(parsed);
+            });
+        }
+
+        function endLink(nextState) {
+            session += 1;
+            link = null;
+            linkState = nextState;
+            bat = 'unknown';
+            batStatus = null;
+            busy = false;
+            clearInterval(statusTimer);
+            waits.slice().forEach(function (wait) { wait.done(null); });
+            show();
+        }
+
+        /* Asked once on connecting. No answer is asked again with the regular status
+           requests, because the cause is not known and may pass. */
+        async function checkBat(mine) {
+            const reply = await askBatStatus();
+            if (mine !== session || bat === 'present') return;
+            if (reply === null) bat = 'silent';
+            else if (reply.type === 'refused') bat = reply.reason === 'unknown' ? 'absent' : 'silent';
+            show();
+        }
+
+        async function connect() {
+            session += 1;
+            const mine = session;
+            linkState = 'connecting';
+            show();
+            let opened;
+            try {
+                opened = await B.connect({
+                    packet: function (parsed) { if (mine === session) onPacket(parsed); },
+                    /* This also follows a pressed Disconnect, which has moved the session on. */
+                    disconnected: function () { if (mine === session) endLink('lost'); }
+                }, { credits: query.has('x8-credits') });
+            } catch (error) {
+                if (mine !== session) return;
+                /* Closing the browser's chooser without picking an X8 is not a failure. */
+                failure = error && error.message ? error.message.replace(/\.$/, '') + '.' : 'reason unknown.';
+                linkState = error && error.name === 'NotFoundError' ? 'none' : 'failed';
+                show();
+                return;
+            }
+            if (mine !== session) {
+                opened.disconnect();
+                return;
+            }
+            link = opened;
+            linkState = 'connected';
+            clearLive();
+            show();
+            [B.getStatus(B.STATUS.TRANSPORT), B.getStatus(B.STATUS.COUNTER), B.getStatus(B.STATUS.REMAINING), B.getFileName()].forEach(function (bytes) {
+                send(bytes).catch(function () {});
+            });
+            checkBat(mine);
+            /* Keeps the listening mode and the BAT DETECTOR note current. A command asks for
+               the status itself while it waits for its result. */
+            statusTimer = setInterval(function () {
+                if (busy || bat === 'absent') return;
+                if (bat === 'present') send(B.batStatus()).catch(function () {});
+                else checkBat(mine);
+            }, STATUS_EVERY_MS);
+        }
+
+        function disconnect() {
+            const open = link;
+            endLink('none');
+            if (open) open.disconnect();
+        }
+
+        const delay = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+
+        /* One bat command: the location first, which the X8 attaches to the next command
+           only, then the command, then status requests until the X8's result count changes. */
+        async function command(name, number, argument) {
+            if (busy || !link) return;
+            const location = shared.readLocation(panel, 'x8-loc');
+            if (location === undefined) return;
+            const mine = session;
+            busy = true;
+            show();
+            const finish = function (text, isError) {
+                if (mine !== session) return;
+                busy = false;
+                shared.showStatus(panel, text, isError);
+                show();
+            };
+            shared.showStatus(panel, TEXT.locating(name));
+            await Promise.race([shared.followedLocation.refresh(), delay(LOCATION_WAIT_MS)]);
+            if (mine !== session) return;
+            shared.showStatus(panel, TEXT.waiting(name));
+
+            /* The count before the command. It wraps at 256, so only a change is looked for. */
+            const before = await askBatStatus();
+            if (mine !== session) return;
+            if (before === null || before.type !== 'bat-status') {
+                finish(before === null ? TEXT.noResult(name) : TEXT.refused(name, before.reason), true);
+                return;
+            }
+
+            const latest = shared.followedLocation.latest(location);
+            if (latest.latitude !== null) {
+                /* Always with the accuracy when this device gave one: every firmware that
+                   reads this packet reads the accuracy too. */
+                send(B.batLocation(latest.latitude, latest.longitude, window.X8Remote.accuracyStep(latest.accuracy))).catch(function () {});
+            }
+            /* The time is read as the packet is made, after the waits above. */
+            const accepted = await request(B.batCommand(number, argument, new Date()), settingReply('bat-command', B.BAT.COMMAND), REPLY_WAIT_MS);
+            if (mine !== session) return;
+            if (accepted !== null && accepted.type === 'refused') {
+                finish(TEXT.refused(name, accepted.reason), true);
+                return;
+            }
+            if (accepted !== null && !accepted.accepted) {
+                finish(TEXT.notOpen(name), true);
+                return;
+            }
+
+            const deadline = Date.now() + RESULT_WAIT_MS;
+            while (Date.now() < deadline) {
+                await delay(RESULT_POLL_MS);
+                if (mine !== session) return;
+                const status = await askBatStatus();
+                if (mine !== session) return;
+                if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
+                    const result = RESULTS[status.result];
+                    if (!result) {
+                        finish(TEXT.unknownResult(status.result), true);
+                        return;
+                    }
+                    const mode = MODE_NAMES[status.resultMode] || 'Mode ' + status.resultMode;
+                    const text = typeof result.text === 'function' ? result.text(mode) : result.text;
+                    finish(text + latest.note, Boolean(result.error));
+                    return;
+                }
+            }
+            finish(TEXT.noResult(name), true);
+        }
+
+        /* Start-up */
+
+        element('bt-connect').addEventListener('click', function () {
+            if (linkState === 'connected') disconnect();
+            else connect();
+        });
+        section.querySelectorAll('[data-button]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                /* The X8 answers a press only by refusing it. An accepted press shows as a
+                   change of the state above the buttons. */
+                setText('bt-button-status', '');
+                element('bt-button-status').classList.remove('error');
+                send(B.pressButton(B.BUTTON[button.dataset.button])).catch(function () {
+                    setText('bt-button-status', TEXT.notSent(button.dataset.button));
+                    element('bt-button-status').classList.add('error');
+                });
+            });
+        });
+        const C = B.BAT_COMMAND;
+        element('bt-clock').addEventListener('click', function () { command(element('bt-clock').textContent, C.SET_CLOCK, 0); });
+        /* The argument is the Headphones while recording choice: 0 the X8's setting, 1 muted, 2 playing. */
+        element('bt-start').addEventListener('click', function () { command(element('bt-start').textContent, C.START, shared.muteChoice()); });
+        element('bt-stop').addEventListener('click', function () { command(element('bt-stop').textContent, C.STOP, 0); });
+        section.querySelectorAll('[data-mode]').forEach(function (button) {
+            button.addEventListener('click', function () { command(TEXT.mode(button.textContent), C.LISTEN, Number(button.dataset.mode)); });
+        });
+
+        showSupport();
+        clearLive();
+        show();
+        return panel;
+    }
+
+    window.X8BluetoothTab = { setUp: setUp };
+}());
