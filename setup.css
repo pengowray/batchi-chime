@@ -293,3 +293,9 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .device-editor label { color: var(--muted); }
 .device-editor .hint { grid-column: 1 / -1; margin: 0; }
 .device-editor .plain { grid-column: 1 / -1; justify-self: start; margin: 0; }
+
+/* The X8 Bluetooth tab while the X8 wants its code: the message, and the X8 code field
+   under it. A wrong code is the X8's red, as other errors are. */
+#bt-lock .note { margin: 0 0 12px; font-weight: 600; }
+#bt-lock .note.error { color: var(--rec); }
+#bt-lock .note.quiet { color: var(--muted); font-weight: 400; }

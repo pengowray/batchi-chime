@@ -33,6 +33,8 @@
         codeBanner: function (code) { return 'Code ' + codeText(code) + ' in use'; },
         codeInUse: 'In use',
         codeInUseDetail: 'Sent with every command.',
+        /* On the X8 Bluetooth tab. */
+        codeInUseDetailBluetooth: 'Sent once, when connecting.',
         codeShort: 'Needs 6 digits',
         deviceAdd: 'Add an X8',
         deviceEdit: 'Edit',
@@ -573,7 +575,8 @@
         element('x8-code-row').dataset.state = state;
         element('x8-code-row').querySelector('svg').toggleAttribute('hidden', state !== 'in-use');
         element('x8-code-state-name').textContent = state === 'unused' ? TEXT.codeUnused : state === 'short' ? TEXT.codeShort : TEXT.codeInUse;
-        element('x8-code-state-detail').textContent = state === 'in-use' ? TEXT.codeInUseDetail : TEXT.codeUnusedDetail;
+        const inUseDetail = saved.tab === 'x8bt' ? TEXT.codeInUseDetailBluetooth : TEXT.codeInUseDetail;
+        element('x8-code-state-detail').textContent = state === 'in-use' ? inUseDetail : TEXT.codeUnusedDetail;
     }
 
     /* Above the command buttons while a code is in use. It follows the field when the
@@ -1017,14 +1020,17 @@
             element('panel-' + tab.dataset.tab).hidden = !selected;
             if (selected && moveFocus) tab.focus();
         });
-        /* The two X8 tabs have the same Headphones while recording choice and the same
-           location field. Each is one element, which moves to the selected tab's place for it. */
+        /* The two X8 tabs have the same remembered X8s, X8 code field, Headphones while
+           recording choice and location field. Each is one element, which moves to the
+           selected tab's place for it. */
         document.querySelectorAll('[data-shared]').forEach(function (block) {
             const slot = element('panel-' + name).querySelector('[data-slot="' + block.dataset.shared + '"]');
             if (slot && block.parentNode !== slot) slot.append(block);
         });
         saved.tab = name;
         save();
+        /* The X8 code's line says when the code is sent, which differs between the two tabs. */
+        showCodeState();
         try {
             history.replaceState(null, '', '#' + name);
         } catch (error) {

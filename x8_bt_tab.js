@@ -35,6 +35,13 @@
         /* The X8 gives the battery in eighths of full. */
         battery: function (level) { return level <= 8 ? level + ' of 8' : level === 9 ? 'USB power' : '\u2013'; },
         build: function (build) { return 'bat firmware B' + build; },
+        codeInUse: function (digits) { return 'Code ' + digits.slice(0, 3) + ' ' + digits.slice(3) + ' in use'; },
+        lockChecking: 'Checking whether the X8 needs its code\u2026',
+        lockSending: 'Sending the X8 code\u2026',
+        lockNeedsCode: 'This X8 needs its X8 code: enter the 6 digits on the X8\u2019s SETTINGS, Phone tab, or scan its QR code.',
+        lockWrong: 'X8 code wrong: enter the 6 digits on the X8\u2019s SETTINGS, Phone tab.',
+        lockSilent: 'No answer from the X8 to the X8 code. Disconnect, then connect again.',
+        lockTime: 'X8 code not accepted: this device\u2019s clock is behind the clock of an earlier connection. Check this device\u2019s clock, then connect again.',
         batChecking: 'Checking the X8’s bat firmware…',
         batAbsent: 'Needs bat firmware B298 or later. This X8 has an older build, or TASCAM’s own firmware.',
         batSilent: 'No answer from the X8 about its bat firmware. Asking again every 2 seconds.',
@@ -132,6 +139,15 @@
         const batBox = element('bt-bat-on');
         try { batBox.checked = localStorage.getItem(BAT_BOX_KEY) === '1'; } catch (error) { /* Private window. */ }
         let batStatus = null;
+        /* Whether the X8 has let this connection in. With its Phone code switch on, bat
+           firmware B298 and later drops every packet until the X8 code has unlocked the
+           connection. checking, needs-code, sending, wrong, silent, time, or open. */
+        let lock = 'checking';
+        /* The code of the last unlock sent on this connection, so the same wrong code is
+           not sent again, and the time in the last unlock: the X8 takes each unlock only
+           with a later time than the one before. */
+        let triedCode = null;
+        let lastUnlockTime = 0;
         let busy = false;
         let statusTimer = null;
         const waits = [];
@@ -217,7 +233,22 @@
             button.textContent = connected ? TEXT.disconnect : TEXT.connect;
             button.classList.toggle('primary', !connected);
             button.disabled = linkState === 'connecting';
-            element('bt-live').hidden = !connected;
+            /* Until the X8 lets the connection in, its buttons and state are not shown: the
+               X8 would drop every press. */
+            const open = connected && lock === 'open';
+            element('bt-live').hidden = !open;
+            element('bt-lock').hidden = !connected || open;
+            const lockNote = element('bt-lock-note');
+            lockNote.textContent = lock === 'checking' ? TEXT.lockChecking : lock === 'sending' ? TEXT.lockSending : lock === 'needs-code' ? TEXT.lockNeedsCode
+                : lock === 'wrong' ? TEXT.lockWrong : lock === 'time' ? TEXT.lockTime : lock === 'silent' ? TEXT.lockSilent : '';
+            lockNote.classList.toggle('error', lock === 'wrong' || lock === 'silent' || lock === 'time');
+            lockNote.classList.toggle('quiet', lock === 'checking' || lock === 'sending');
+            /* The X8 code field is offered only when a code has to be typed. */
+            element('bt-lock').querySelector('.slot').hidden = lock === 'checking' || lock === 'sending';
+            const code = selectedCode();
+            const codeUsed = open && batStatus !== null && batStatus.codeNeeded && code !== null;
+            element('bt-code-banner').hidden = !codeUsed;
+            if (codeUsed) setText('bt-code-banner-text', TEXT.codeInUse(code));
 
             /* The bat firmware's commands show only while their box is ticked. Without it
                the tab is a remote for TASCAM's own firmware, and asks the X8 nothing about
@@ -235,6 +266,12 @@
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
                 modeButton.setAttribute('aria-pressed', String(present && Number(modeButton.dataset.mode) === batStatus.mode));
             });
+        }
+
+        /* The selected X8's code as 6 digits, or null when it has no whole code. */
+        function selectedCode() {
+            const target = devices.selected();
+            return target ? window.X8Remote.codeDigits(target.code) : null;
         }
 
         function send(bytes) {
@@ -303,6 +340,8 @@
             linkState = nextState;
             bat = 'unknown';
             batStatus = null;
+            lock = 'checking';
+            triedCode = null;
             busy = false;
             clearInterval(statusTimer);
             waits.slice().forEach(function (wait) { wait.done(null); });
@@ -317,6 +356,71 @@
             if (reply === null) bat = 'silent';
             else if (reply.type === 'refused') bat = reply.reason === 'unknown' ? 'absent' : 'silent';
             show();
+        }
+
+        /* The first packet of a connection: a status request in a write of its own, because
+           a locked X8 reads only the first packet of a write. The answer says whether the
+           X8 wants its code. TASCAM's firmware and bat firmware before B298 refuse the
+           request as unknown, and have no lock. No answer is treated the same way. */
+        async function openLink(mine) {
+            const reply = await askBatStatus();
+            if (mine !== session) return;
+            if (reply === null) bat = 'silent';
+            else if (reply.type === 'refused') bat = reply.reason === 'unknown' ? 'absent' : 'silent';
+            if (reply !== null && reply.type === 'bat-status' && reply.locked) {
+                unlock(mine);
+                return;
+            }
+            start(mine);
+        }
+
+        /* Sends the selected X8's code, in a write of its own. */
+        async function unlock(mine) {
+            const code = selectedCode();
+            if (code === null) {
+                lock = 'needs-code';
+                show();
+                return;
+            }
+            lock = 'sending';
+            triedCode = code;
+            show();
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                const now = new Date();
+                /* Never the same second twice: the X8 refuses a time that is not later. */
+                lastUnlockTime = Math.max(Math.round(now.getTime() / 1000), lastUnlockTime + 1);
+                const reply = await request(B.batUnlock(code, lastUnlockTime, -now.getTimezoneOffset()), settingReply('bat-unlock', B.BAT.UNLOCK), REPLY_WAIT_MS);
+                if (mine !== session) return;
+                if (reply !== null && (reply.type === 'refused' || reply.result === B.UNLOCK.UNLOCKED || reply.result === B.UNLOCK.NO_CODE_NEEDED)) {
+                    start(mine);
+                    return;
+                }
+                if (reply === null || reply.result === B.UNLOCK.WRONG_CODE) {
+                    lock = reply === null ? 'silent' : 'wrong';
+                    show();
+                    return;
+                }
+                /* The time was not later than the last unlock's: once more, a second on. */
+                await delay(1000);
+                if (mine !== session) return;
+            }
+            lock = 'time';
+            show();
+        }
+
+        /* The X8 has let the connection in, or has no lock. */
+        function start(mine) {
+            lock = 'open';
+            show();
+            /* The same first requests as TASCAM's app, in one write. */
+            send(B.startUpRequests()).catch(function () {});
+            /* Keeps the listening mode, the BAT DETECTOR note and the code's line current.
+               A command asks for the status itself while it waits for its result. */
+            statusTimer = setInterval(function () {
+                if (busy || bat === 'absent' || !batBox.checked) return;
+                if (bat === 'present') send(B.batStatus()).catch(function () {});
+                else checkBat(mine);
+            }, STATUS_EVERY_MS);
         }
 
         async function connect() {
@@ -360,17 +464,8 @@
             }
             clearLive();
             show();
-            /* The same first requests as TASCAM's app, in one write. They wait in the link
-               until the X8's adapter gives its first credits. */
-            send(B.startUpRequests()).catch(function () {});
-            if (batBox.checked) checkBat(mine);
-            /* Keeps the listening mode and the BAT DETECTOR note current. A command asks for
-               the status itself while it waits for its result. */
-            statusTimer = setInterval(function () {
-                if (busy || bat === 'absent' || !batBox.checked) return;
-                if (bat === 'present') send(B.batStatus()).catch(function () {});
-                else checkBat(mine);
-            }, STATUS_EVERY_MS);
+            /* Waits in the link until the X8's adapter gives its first credits. */
+            openLink(mine);
         }
 
         function disconnect() {
@@ -489,6 +584,15 @@
         devices.onChange(function () {
             const target = devices.selected();
             if (remembering) return;
+            /* A code typed or scanned while the X8 waits for one is sent as soon as it is
+               whole, unless the X8 has already refused that same code. */
+            if (linkState === 'connected' && (lock === 'needs-code' || lock === 'wrong') && target && target.bluetoothId === connectedId) {
+                const code = selectedCode();
+                if (code !== null && code !== triedCode) {
+                    unlock(session);
+                    return;
+                }
+            }
             if (linkState === 'connected' && connectedId !== null && (!target || target.bluetoothId !== connectedId)) disconnect();
             else show();
         });

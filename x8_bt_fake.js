@@ -6,6 +6,8 @@
      ?fake-x8              an X8 with bat firmware B298
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
+     ?fake-x8=locked       the Phone code switch is on, with the code 493817: each
+                           connection is locked until the page sends that code
      ?fake-x8=unsupported  as a browser with no Web Bluetooth
 
    It puts a fake navigator.bluetooth in place, so the page's own X8Bluetooth.connect runs
@@ -47,6 +49,12 @@
         log: [],
         /* Writes without response: there must be none. */
         writesWithoutResponse: 0,
+        /* The X8 code as 6 digits while the Phone code switch is on, or null. */
+        code: kind === 'locked' ? '493817' : null,
+        /* Packets dropped because the connection was locked. */
+        dropped: 0,
+        /* The time in the last accepted unlock. A later unlock needs a later time. */
+        lastUnlockTime: 0,
         /* 0 to 8 eighths of full, 9 for USB power. */
         battery: 5,
         /* An answer to the keep-alive question: there must be none. */
@@ -198,6 +206,7 @@
         let result = 0;
         let resultCount = 0;
         let resultMode = 0;
+        let unlocked = false;
         const timers = [];
 
         /* The adapter gives the page 4 credits at a time, when the page has 1 or none. */
@@ -217,7 +226,15 @@
                 pageCredits -= 1;
                 giveCredits();
             }
-            fromPage.push(bytes).forEach(function (packet) { setTimeout(function () { if (up) react(packet); }, 20); });
+            const packets = fromPage.push(bytes);
+            /* A locked X8 reads the first packet of a write, and only a status request or
+               an unlock. Whatever else the write holds is dropped. */
+            if (locked()) {
+                fake.dropped += packets.length - 1;
+                if (packets.length > 0) setTimeout(function () { if (up) reactLocked(packets[0]); }, 20);
+                return;
+            }
+            packets.forEach(function (packet) { setTimeout(function () { if (up) react(packet); }, 20); });
         });
         const credits = characteristic(function (bytes) {
             if (!up) throw failure('NetworkError', 'GATT Server is disconnected.');
@@ -299,7 +316,35 @@
             toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.INFO, 2, 0, 0, 0, 0, 0, 0, 0, payload.length]), payload);
         }
         function sendBatStatus() {
-            toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, fake.screenOpen ? 1 : 0, fake.mode, result, resultCount, resultMode]));
+            const flags = (fake.screenOpen ? 1 : 0) | (locked() ? 2 : 0) | (fake.code ? 4 : 0);
+            toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, flags, fake.mode, result, resultCount, resultMode]));
+        }
+
+        /* Each connection starts locked while the X8 has a code. Stock firmware has no lock. */
+        function locked() {
+            return fake.firmware === 'bat' && fake.code !== null && !unlocked;
+        }
+
+        function reactLocked(bytes) {
+            const number = (bytes[4] << 8) | bytes[5];
+            if (bytes[2] !== B.CLASS.SETTING || (number !== B.BAT.STATUS && number !== B.BAT.UNLOCK)) {
+                fake.dropped += 1;
+                return;
+            }
+            react(bytes);
+        }
+
+        /* 1 unlocked, 0 wrong code, 2 the time is not later than the last unlock's, 3 no code needed. */
+        function unlockResult(bytes) {
+            if (fake.code === null) return 3;
+            const view = new DataView(Uint8Array.from(bytes).buffer);
+            const unixTime = view.getUint32(6);
+            const right = B.batUnlock(fake.code, unixTime, view.getInt16(10));
+            if (right[12] !== bytes[12] || right[13] !== bytes[13]) return 0;
+            if (unixTime <= fake.lastUnlockTime) return 2;
+            fake.lastUnlockTime = unixTime;
+            unlocked = true;
+            return 1;
         }
 
         function setTransport(next) {
@@ -366,11 +411,13 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.LOCATION) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.UNLOCK) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock') { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STATUS) {
                     sendBatStatus();
+                } else if (number === B.BAT.UNLOCK) {
+                    toPage(from(B.CLASS.SETTING, [0x42, 0x43, unlockResult(bytes)]));
                 } else if (number === B.BAT.LOCATION) {
                     fake.lastLocation = Array.from(bytes.slice(6, 14));
                     const reply = Uint8Array.from(bytes.slice(0, B.PACKET_LENGTH));

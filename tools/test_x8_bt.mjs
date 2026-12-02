@@ -11,6 +11,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
+// x8_bt.js makes the unlock's check with x8_remote.js.
+const remotePath = new URL('../x8_remote.js', import.meta.url);
+vm.runInThisContext(readFileSync(remotePath, 'utf8'), { filename: remotePath.pathname });
 const modulePath = new URL('../x8_bt.js', import.meta.url);
 vm.runInThisContext(readFileSync(modulePath, 'utf8'), { filename: modulePath.pathname });
 const B = globalThis.X8Bluetooth;
@@ -154,7 +157,7 @@ test('a UTC offset west of Greenwich is a negative 16-bit number', () => {
 
 test('bat replies are read, and a refused status request names its message number', () => {
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 40 01 2a 01 03 0c 07 03 00')),
-        { type: 'bat-status', build: 298, screenOpen: true, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
+        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 01 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: true });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 00 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: false });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 42 a0 02 bf ed b0 1f 45 03')), { type: 'bat-location' });
@@ -266,4 +269,32 @@ test('a link reads split replies and does not answer the keep-alive, as TASCAM\'
     await settle();
     assert.deepEqual(packets, ['keep-alive', 'transport']);
     assert.deepEqual(fifo, []);
+});
+
+test('the unlock packet matches the firmware\'s test vector', () => {
+    assert.equal(hex(B.batUnlock('493817', 1793000000, 660)), '44 52 30 41 42 43 6a df 02 40 02 94 9d 3f');
+});
+
+test('an unlock\'s check changes with the code, the time and the offset', () => {
+    const check = (...args) => hex(B.batUnlock(...args).slice(12));
+    const base = check('493817', 1793000000, 660);
+    assert.notEqual(check('493818', 1793000000, 660), base);
+    assert.notEqual(check('493817', 1793000001, 660), base);
+    assert.notEqual(check('493817', 1793000000, -300), base);
+    assert.equal(hex(B.batUnlock('493817', 1793000000, -300).slice(10, 12)), 'fe d4');
+});
+
+test('the status flags give locked and code needed, and unlock replies are read', () => {
+    const flags = (byte) => {
+        const parsed = B.parse(Uint8Array.from([0x44, 0x52, 0x30, 0x20, 0x42, 0x40, 0x01, 0x2a, byte, 0, 0, 0, 0, 0]));
+        return [parsed.screenOpen, parsed.locked, parsed.codeNeeded];
+    };
+    assert.deepEqual(flags(0), [false, false, false]);
+    assert.deepEqual(flags(1), [true, false, false]);
+    assert.deepEqual(flags(6), [false, true, true]);
+    assert.deepEqual(flags(5), [true, false, true]);
+    for (const result of [0, 1, 2, 3]) {
+        assert.deepEqual(B.parse(Uint8Array.from([0x44, 0x52, 0x30, 0x20, 0x42, 0x43, result, 0, 0, 0, 0, 0, 0, 0])), { type: 'bat-unlock', result });
+    }
+    assert.deepEqual(B.UNLOCK, { WRONG_CODE: 0, UNLOCKED: 1, TIME_NOT_LATER: 2, NO_CODE_NEEDED: 3 });
 });

@@ -41,7 +41,10 @@
     /* Bat firmware B298 and later answers these three message numbers in the settings class.
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
-    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242 };
+    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243 };
+    /* The X8's answers to an unlock. TIME_NOT_LATER: the unlock's time was not after the
+       last accepted unlock's, so it is sent again with the time now. */
+    const UNLOCK = { WRONG_CODE: 0, UNLOCKED: 1, TIME_NOT_LATER: 2, NO_CODE_NEEDED: 3 };
     /* The same command and listening mode numbers as the phone remote by sound. */
     const BAT_COMMAND = { START: 1, STOP: 2, SET_CLOCK: 3, LISTEN: 4 };
 
@@ -231,6 +234,19 @@
         return getSetting(BAT.STATUS);
     }
 
+    /* With the X8's Phone code switch on, the X8 drops every packet of a connection until
+       this one has been accepted. While it is locked the X8 reads only a status request or
+       an unlock, and only as the first packet of a write. `digits` is the X8 code's 6
+       digits. The check is the one a coded command of the phone remote by sound has
+       (X8Remote.codedId in x8_remote.js), made as for command 0xB with argument 7 over
+       `unixTime` and `utcOffsetMinutes`. */
+    function batUnlock(digits, unixTime, utcOffsetMinutes) {
+        const id = root.X8Remote.codedId(digits, 0x0b, 0x07, unixTime, utcOffsetMinutes);
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.UNLOCK).concat(
+            [(unixTime >>> 24) & 0xff, (unixTime >>> 16) & 0xff, (unixTime >>> 8) & 0xff, unixTime & 0xff],
+            u16(utcOffsetMinutes & 0xffff), [id[6], id[7]]));
+    }
+
     /* Low byte first, as TASCAM's app reads it. */
     function utf16(bytes) {
         let text = '';
@@ -260,6 +276,8 @@
             if (number === BAT.STATUS) {
                 return {
                     type: 'bat-status', build: readU16(bytes, 6), screenOpen: (bytes[8] & 1) === 1,
+                    /* Locked: this X8 needs its code and this connection has not given it. */
+                    locked: (bytes[8] & 2) !== 0, codeNeeded: (bytes[8] & 4) !== 0,
                     /* Listening mode code, 0 for unknown. */
                     mode: bytes[9],
                     /* The latest command's result code (0 for none yet), a count that goes up
@@ -271,6 +289,8 @@
             /* Not accepted means BAT DETECTOR is not open on the X8. */
             if (number === BAT.COMMAND) return { type: 'bat-command', accepted: bytes[6] === 1 };
             if (number === BAT.LOCATION) return { type: 'bat-location' };
+            /* One of UNLOCK. */
+            if (number === BAT.UNLOCK) return { type: 'bat-unlock', result: bytes[6] };
             return {
                 type: 'setting', number: readU16(bytes, 4),
                 values: [readU16(bytes, 6), readU16(bytes, 8), readU16(bytes, 10), readU16(bytes, 12)]
@@ -531,7 +551,7 @@
         SERVICE: SERVICE, FIFO: FIFO, CREDITS: CREDITS,
         CLASS: CLASS, KIND: KIND, BUTTON: BUTTON, STATUS: STATUS, PAYLOAD: PAYLOAD, OUTPUT: OUTPUT, FLAG: FLAG,
         FIRST_GRANT: FIRST_GRANT, LATER_GRANT: LATER_GRANT, startUpRequests: startUpRequests,
-        BAT: BAT, BAT_COMMAND: BAT_COMMAND, PACKET_LENGTH: PACKET_LENGTH,
+        BAT: BAT, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,
         cobsEncode: cobsEncode, cobsDecode: cobsDecode, frame: frame, FrameReader: FrameReader,

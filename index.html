@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=15">
+<link rel="stylesheet" href="setup.css?v=16">
 </head>
 <body>
 <main>
@@ -64,13 +64,15 @@
     </div>
     <p class="status" id="x8-remote-status" role="status"></p>
 
-    <div class="code-row" id="x8-code-row">
+    <div class="slot" data-slot="code">
+    <div class="code-row" id="x8-code-row" data-shared="code">
       <label for="x8-code">X8 code (optional)</label>
       <input id="x8-code" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="6 digits" aria-describedby="x8-code-state">
       <p class="code-state" id="x8-code-state" role="status">
         <strong><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="x8-code-state-name"></span></strong>
         <span id="x8-code-state-detail"></span>
       </p>
+    </div>
     </div>
 
     <div class="slot" data-slot="location">
@@ -130,6 +132,12 @@
         <button class="link-button" id="bt-connect" type="button"></button>
       </div>
 
+      <p class="code-banner" id="bt-code-banner" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="bt-code-banner-text"></span></p>
+      <div id="bt-lock" hidden>
+        <p class="note" id="bt-lock-note" role="status"></p>
+        <div class="slot" data-slot="code"></div>
+      </div>
+
       <div id="bt-live" hidden>
         <p class="transport"><span id="bt-transport"></span><span id="bt-counter"></span></p>
         <div class="x8-buttons" role="group" aria-label="X8 buttons">
@@ -178,7 +186,7 @@
           <li>Browser: Chrome or Edge on Android or a computer. Not iPhone.</li>
           <li>X8 buttons: REC, HOME, PLAY and MARK work with any X8 firmware.</li>
           <li>Bat firmware commands: tick the box on an X8 with bat firmware B298 or later, and open BAT DETECTOR on the X8.</li>
-          <li>X8 code: not used over Bluetooth.</li>
+          <li>X8 code: needed while the X8&rsquo;s Phone code switch is on. The page sends it once, when it connects.</li>
         </ul>
       </details>
     </div>
@@ -298,8 +306,8 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=1"></script>
-<script src="x8_bt.js?v=3"></script>
-<script src="x8_bt_tab.js?v=5"></script>
-<script src="setup.js?v=15"></script>
+<script src="x8_bt.js?v=4"></script>
+<script src="x8_bt_tab.js?v=6"></script>
+<script src="setup.js?v=16"></script>
 </body>
 </html>
