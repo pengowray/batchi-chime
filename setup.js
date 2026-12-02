@@ -997,6 +997,8 @@
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
 
     function selectTab(name, moveFocus) {
+        /* The heading names how the selected tab reaches the recorder. */
+        element('setup-by').textContent = name === 'x8bt' ? 'Bluetooth' : 'sound';
         if (run) stopRun();
         tabs.forEach(function (tab) {
             const selected = tab.dataset.tab === name;
