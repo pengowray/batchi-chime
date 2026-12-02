@@ -38,10 +38,14 @@
         codeInUse: function (digits) { return 'Code ' + digits.slice(0, 3) + ' ' + digits.slice(3) + ' in use'; },
         lockChecking: 'Checking whether the X8 needs its code\u2026',
         lockSending: 'Sending the X8 code\u2026',
-        lockNeedsCode: 'This X8 needs its X8 code: enter the 6 digits on the X8\u2019s SETTINGS, Phone tab, or scan its QR code.',
+        lockNeedsCode: 'Enter this X8\u2019s code. It is on the X8\u2019s SETTINGS, Phone tab.',
         lockWrong: 'X8 code wrong: enter the 6 digits on the X8\u2019s SETTINGS, Phone tab.',
         lockSilent: 'No answer from the X8 to the X8 code. Disconnect, then connect again.',
-        lockTime: 'X8 code not accepted: this device\u2019s clock is behind the clock of an earlier connection. Check this device\u2019s clock, then connect again.',
+        /* The X8 answered twice that the unlock's time was not later than the last one's.
+           Why is not known here. */
+        lockTime: 'X8 code not accepted. Connect again.',
+        /* The tab's name for each of B.BUTTON that it has a button for. */
+        buttonName: function (key) { return key === 'HOME' ? 'STOP' : key; },
         batChecking: 'Checking the X8’s bat firmware…',
         batAbsent: 'Needs bat firmware B298 or later. This X8 has an older build, or TASCAM’s own firmware.',
         batSilent: 'No answer from the X8 about its bat firmware. Asking again every 2 seconds.',
@@ -244,7 +248,17 @@
             lockNote.classList.toggle('error', lock === 'wrong' || lock === 'silent' || lock === 'time');
             lockNote.classList.toggle('quiet', lock === 'checking' || lock === 'sending');
             /* The X8 code field is offered only when a code has to be typed. */
-            element('bt-lock').querySelector('.slot').hidden = lock === 'checking' || lock === 'sending';
+            element('bt-lock').querySelector('.slot').hidden = lock !== 'needs-code' && lock !== 'wrong';
+            /* The field's own label and state follow: not optional, and a refused code is
+               marked wrong, not in use. */
+            const codeRow = element('x8-code-row');
+            const needed = connected && (lock === 'needs-code' || lock === 'wrong');
+            const refused = needed && lock === 'wrong' && triedCode !== null ? triedCode : '';
+            if (codeRow.dataset.needed !== String(needed) || (codeRow.dataset.refused || '') !== refused) {
+                codeRow.dataset.needed = String(needed);
+                codeRow.dataset.refused = refused;
+                shared.showCodeState();
+            }
             const code = selectedCode();
             const codeUsed = open && batStatus !== null && batStatus.codeNeeded && code !== null;
             element('bt-code-banner').hidden = !codeUsed;
@@ -324,7 +338,7 @@
                 batStatus = parsed;
                 show();
             } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.BUTTON) {
-                const name = Object.keys(B.BUTTON).find(function (key) { return B.BUTTON[key] === parsed.number; }) || 'Button';
+                const name = TEXT.buttonName(Object.keys(B.BUTTON).find(function (key) { return B.BUTTON[key] === parsed.number; }) || 'Button');
                 setText('bt-button-status', TEXT.refused(name, parsed.reason));
                 element('bt-button-status').classList.add('error');
             }
@@ -565,7 +579,7 @@
                 setText('bt-button-status', '');
                 element('bt-button-status').classList.remove('error');
                 send(B.pressButton(B.BUTTON[button.dataset.button])).catch(function () {
-                    setText('bt-button-status', TEXT.notSent(button.dataset.button));
+                    setText('bt-button-status', TEXT.notSent(TEXT.buttonName(button.dataset.button)));
                     element('bt-button-status').classList.add('error');
                 });
             });

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=16">
+<link rel="stylesheet" href="setup.css?v=17">
 </head>
 <body>
 <main>
@@ -66,7 +66,7 @@
 
     <div class="slot" data-slot="code">
     <div class="code-row" id="x8-code-row" data-shared="code">
-      <label for="x8-code">X8 code (optional)</label>
+      <label for="x8-code" id="x8-code-label">X8 code (optional)</label>
       <input id="x8-code" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="6 digits" aria-describedby="x8-code-state">
       <p class="code-state" id="x8-code-state" role="status">
         <strong><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="x8-code-state-name"></span></strong>
@@ -142,7 +142,7 @@
         <p class="transport"><span id="bt-transport"></span><span id="bt-counter"></span></p>
         <div class="x8-buttons" role="group" aria-label="X8 buttons">
           <button class="command" type="button" data-button="REC">REC</button>
-          <button class="command" type="button" data-button="HOME">HOME<small>stop</small></button>
+          <button class="command" type="button" data-button="HOME">STOP<small>HOME</small></button>
           <button class="command" type="button" data-button="PLAY">PLAY</button>
           <button class="command" type="button" data-button="MARK">MARK</button>
         </div>
@@ -184,7 +184,7 @@
         <ul class="help">
           <li>Adapter: the AK-BT1 must be fitted to the X8, with the X8&rsquo;s Bluetooth turned on.</li>
           <li>Browser: Chrome or Edge on Android or a computer. Not iPhone.</li>
-          <li>X8 buttons: REC, HOME, PLAY and MARK work with any X8 firmware.</li>
+          <li>X8 buttons: REC, STOP, PLAY and MARK work with any X8 firmware. STOP presses the X8&rsquo;s HOME button.</li>
           <li>Bat firmware commands: tick the box on an X8 with bat firmware B298 or later, and open BAT DETECTOR on the X8.</li>
           <li>X8 code: needed while the X8&rsquo;s Phone code switch is on. The page sends it once, when it connects.</li>
         </ul>
@@ -307,7 +307,7 @@
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=1"></script>
 <script src="x8_bt.js?v=4"></script>
-<script src="x8_bt_tab.js?v=6"></script>
-<script src="setup.js?v=16"></script>
+<script src="x8_bt_tab.js?v=7"></script>
+<script src="setup.js?v=17"></script>
 </body>
 </html>

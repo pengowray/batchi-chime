@@ -36,6 +36,10 @@
         /* On the X8 Bluetooth tab. */
         codeInUseDetailBluetooth: 'Sent once, when connecting.',
         codeShort: 'Needs 6 digits',
+        codeWrong: 'Wrong code',
+        codeLabel: 'X8 code (optional)',
+        /* On the X8 Bluetooth tab while the X8 waits for its code. */
+        codeLabelNeeded: 'X8 code',
         deviceAdd: 'Add an X8',
         deviceEdit: 'Edit',
         deviceDone: 'Done',
@@ -571,12 +575,20 @@
     function showCodeState() {
         const text = element('x8-code').value.trim();
         const digits = window.X8Remote.codeDigits(text);
-        const state = text === '' ? 'unused' : digits === null ? 'short' : 'in-use';
+        /* The X8 Bluetooth tab marks the row while the connected X8 waits for its code
+           (data-needed), and with the code that the X8 refused (data-refused). The code is
+           then not optional, an empty field needs its digits, and the refused code is wrong. */
+        const row = element('x8-code-row');
+        const needed = row.dataset.needed === 'true';
+        const state = needed && digits !== null && digits === row.dataset.refused ? 'wrong'
+            : text === '' && !needed ? 'unused' : digits === null ? 'short' : 'in-use';
+        element('x8-code-label').textContent = needed ? TEXT.codeLabelNeeded : TEXT.codeLabel;
         element('x8-code-row').dataset.state = state;
         element('x8-code-row').querySelector('svg').toggleAttribute('hidden', state !== 'in-use');
-        element('x8-code-state-name').textContent = state === 'unused' ? TEXT.codeUnused : state === 'short' ? TEXT.codeShort : TEXT.codeInUse;
+        element('x8-code-state-name').textContent = state === 'unused' ? TEXT.codeUnused : state === 'short' ? TEXT.codeShort
+            : state === 'wrong' ? TEXT.codeWrong : TEXT.codeInUse;
         const inUseDetail = saved.tab === 'x8bt' ? TEXT.codeInUseDetailBluetooth : TEXT.codeInUseDetail;
-        element('x8-code-state-detail').textContent = state === 'in-use' ? inUseDetail : TEXT.codeUnusedDetail;
+        element('x8-code-state-detail').textContent = state === 'in-use' ? inUseDetail : state === 'unused' ? TEXT.codeUnusedDetail : '';
     }
 
     /* Above the command buttons while a code is in use. It follows the field when the
@@ -1219,6 +1231,7 @@
     ['x8', 'am', 'pg'].forEach(setUpClearLocation);
     const bluetoothPanel = window.X8BluetoothTab.setUp({
         readLocation: readLocation, followedLocation: followedLocation, muteChoice: muteChoice, showStatus: showStatus,
+        showCodeState: showCodeState,
         devices: devices
     });
     setUpFollowLocation(function () { return saved.tab === 'x8bt' ? bluetoothPanel : remotePanels[0]; });
