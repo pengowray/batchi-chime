@@ -2,7 +2,7 @@
 
 /* Plays chimes (unmodified AudioMoth library) and chirps (pippyg_chirp.js) from
    the three recorder tabs. Saved in this browser: the selected tab and the
-   PippyG and clock-set choices, the X8 code, and how the X8 tabs' location is
+   PippyG and clock-set choices, the remembered X8s with their codes (x8_devices.js), and how the X8 tabs' location is
    updated from this device. Location and deployment ID are never saved, because a stale one would go
    into recordings without anyone noticing. */
 (function () {
@@ -34,6 +34,16 @@
         codeInUse: 'In use',
         codeInUseDetail: 'Sent with every command.',
         codeShort: 'Needs 6 digits',
+        deviceAdd: 'Add an X8',
+        deviceEdit: 'Edit',
+        deviceDone: 'Done',
+        /* What the page keeps for the selected X8, under its name. */
+        deviceKept: function (hasCode, hasBluetooth) {
+            const kept = [];
+            if (hasCode) kept.push('X8 code');
+            if (hasBluetooth) kept.push('Bluetooth device');
+            return 'Remembered: ' + (kept.length > 0 ? kept.join(', ') : 'name only');
+        },
         codeInvalid: "X8 code not valid: enter the 6 digits on the X8's Phone tab, or clear the field.",
 
         remoteCancelled: function (name) { return name + ': cancelled.'; },
@@ -1081,14 +1091,105 @@
             save();
         });
     });
-    element('x8-code').value = typeof saved.x8Code === 'string' ? saved.x8Code : '';
+    /* The X8s this browser remembers (x8_devices.js). The X8 code field shows the selected
+       X8's code, and typing in the field changes that X8's code. With no X8 remembered the
+       field's text is kept by itself, as it was before the page had the list; a whole code
+       in it becomes the first X8 when the field is left, not at each key, so that nothing
+       appears above the field while the code is typed. */
+    let deviceStorage = null;
+    try {
+        deviceStorage = window.localStorage;
+    } catch (error) {
+        /* Some private windows refuse even to name it. */
+    }
+    const devices = window.X8Devices.open(deviceStorage, saved.x8Code);
+    if (devices.migrated) {
+        delete saved.x8Code;
+        save();
+    }
+
+    function showDevices() {
+        const list = devices.list();
+        const selected = devices.selected();
+        const picker = element('x8-device');
+        element('x8-devices').hidden = list.length === 0;
+        /* The options are written again only when they differ, so an open menu stays open. */
+        const wanted = list.map(function (device) { return [String(device.id), device.name]; }).concat([['add', TEXT.deviceAdd]]);
+        const shown = Array.from(picker.options, function (option) { return [option.value, option.textContent]; });
+        if (JSON.stringify(wanted) !== JSON.stringify(shown)) {
+            picker.replaceChildren.apply(picker, wanted.map(function (pair) { return new Option(pair[1], pair[0]); }));
+        }
+        picker.value = selected ? String(selected.id) : 'add';
+        if (!selected) setDeviceEditor(false);
+        const name = element('x8-device-name');
+        if (selected && document.activeElement !== name) name.value = selected.name;
+        if (selected) {
+            element('x8-device-kept').textContent = TEXT.deviceKept(window.X8Remote.codeDigits(selected.code) !== null, selected.bluetoothId !== null);
+        }
+        /* Not while the code is being typed: the field's own text is what was stored. */
+        const code = element('x8-code');
+        const text = selected ? selected.code : typeof saved.x8Code === 'string' ? saved.x8Code : '';
+        if (document.activeElement !== code && code.value.trim() !== text) {
+            code.value = text;
+            showCodeState();
+            showCodeBanner();
+            if (!run && remotePanels[0].status.classList.contains('error')) showIdle(remotePanels[0]);
+        }
+    }
+
+    function setDeviceEditor(open) {
+        element('x8-device-editor').hidden = !open;
+        element('x8-device-edit').textContent = open ? TEXT.deviceDone : TEXT.deviceEdit;
+        element('x8-device-edit').setAttribute('aria-expanded', String(open));
+    }
+
+    devices.onChange(showDevices);
+    element('x8-device').addEventListener('change', function () {
+        if (element('x8-device').value !== 'add') {
+            devices.select(Number(element('x8-device').value));
+            return;
+        }
+        /* A new X8 opens with its name ready to type over. */
+        devices.add();
+        setDeviceEditor(true);
+        element('x8-device-name').value = devices.selected().name;
+        element('x8-device-name').select();
+    });
+    element('x8-device-edit').addEventListener('click', function () {
+        setDeviceEditor(element('x8-device-editor').hidden);
+    });
+    element('x8-device-name').addEventListener('input', function () {
+        if (devices.selected()) devices.rename(devices.selected().id, element('x8-device-name').value);
+    });
+    /* A name left empty goes back to the name the X8 has. */
+    element('x8-device-name').addEventListener('change', showDevices);
+    element('x8-device-forget').addEventListener('click', function () {
+        if (!devices.selected()) return;
+        setDeviceEditor(false);
+        devices.forget(devices.selected().id);
+    });
+    setDeviceEditor(false);
+    showDevices();
     showCodeState();
     showCodeBanner();
-    element('x8-code').addEventListener('change', showCodeBanner);
+    element('x8-code').addEventListener('change', function () {
+        const text = element('x8-code').value.trim();
+        if (!devices.selected() && window.X8Remote.codeDigits(text) !== null) {
+            delete saved.x8Code;
+            save();
+            devices.add({ code: text });
+        }
+        showCodeBanner();
+    });
     element('x8-code').addEventListener('input', function () {
         showCodeState();
-        saved.x8Code = element('x8-code').value.trim();
-        save();
+        const text = element('x8-code').value.trim();
+        if (devices.selected()) {
+            devices.setCode(devices.selected().id, text);
+        } else {
+            saved.x8Code = text;
+            save();
+        }
     });
     ['x8-code', 'x8-loc'].forEach(function (id) {
         element(id).addEventListener('input', function () {
@@ -1111,7 +1212,8 @@
     element('am-random').addEventListener('click', useRandomId);
     ['x8', 'am', 'pg'].forEach(setUpClearLocation);
     const bluetoothPanel = window.X8BluetoothTab.setUp({
-        readLocation: readLocation, followedLocation: followedLocation, muteChoice: muteChoice, showStatus: showStatus
+        readLocation: readLocation, followedLocation: followedLocation, muteChoice: muteChoice, showStatus: showStatus,
+        devices: devices
     });
     setUpFollowLocation(function () { return saved.tab === 'x8bt' ? bluetoothPanel : remotePanels[0]; });
     /* A location error on the X8 Bluetooth tab goes when the field changes. */
@@ -1123,15 +1225,17 @@
     const isPanel = function (name) { return tabs.some(function (tab) { return tab.dataset.tab === name; }); };
     /* The X8's QR code holds #x8, or #x8-493817 while the X8's Phone code switch is on,
        where the digits are the X8's code; capitals too, in case a reader changes the case.
-       The code goes into its field and is saved as if typed, and leaves the address, so
-       that a copied link does not give it away. Returns the tab the address names. */
+       The code goes to a remembered X8: the one that already has this code is selected; or
+       the selected X8 takes it, if it has no code; or a new X8 is added with it. The code
+       leaves the address, so that a copied link does not give it away. Returns the tab the
+       address names. */
     function linkedTab() {
         const linked = location.hash.slice(1).toLowerCase();
         const coded = /^x8-(\d{6})$/.exec(linked);
         if (!coded) return linked;
-        element('x8-code').value = codeText(coded[1]);
-        element('x8-code').dispatchEvent(new Event('input'));
-        showCodeBanner();
+        element('x8-code').blur();
+        devices.takeScannedCode(codeText(coded[1]));
+        showDevices();
         return 'x8';
     }
     const linked = linkedTab();

@@ -8,12 +8,14 @@
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=unsupported  as a browser with no Web Bluetooth
 
-   It replaces X8Bluetooth.connect and X8Bluetooth.supported. Packets cross in both
-   directions as the same frames a real link carries, through X8Bluetooth.link, with the
-   serial port service's credits: the fake's adapter hands out a few credits at a time and
-   counts the ones the page grants it. FakeX8.creditErrors counts writes and notifications
-   that had no credit; it must stay 0. How the fake reacts to buttons is made up for the
-   test; only the packet layouts follow the X8.
+   It puts a fake navigator.bluetooth in place, so the page's own X8Bluetooth.connect runs
+   against it: the chooser, the devices the browser remembers (getDevices), advertisements,
+   the two characteristics and their notifications. Packets cross in both directions as the
+   same frames a real link carries, with the serial port service's credits: the fake's
+   adapter hands out a few credits at a time and counts the ones the page grants it.
+   FakeX8.creditErrors counts writes and notifications that had no credit; it must stay 0.
+   There are two fake X8s, both named Portacapture X8 as real ones are. How the fake reacts
+   to buttons is made up for the test; only the packet layouts follow the X8.
    window.FakeX8 has switches for the browser console, listed at the end of this file. */
 (function () {
     const B = window.X8Bluetooth;
@@ -29,9 +31,22 @@
         /* False: accept a command and then never give its result. */
         givesResults: true,
         resultDelayMs: 700,
-        /* 'NotFoundError' is what a browser gives when the chooser is closed. */
+        /* 'NotFoundError' is what a browser gives when the chooser is closed. 'NetworkError'
+           makes the connection itself fail. */
         connectError: null,
-        name: 'Portacapture X8',
+        /* Which of the two fake X8s the chooser gives: 0 or 1. */
+        chooserPick: 0,
+        /* False: a browser without navigator.bluetooth.getDevices. */
+        hasGetDevices: true,
+        /* True: a remembered device connects only after an advertisement from it. */
+        needsAdvertisement: false,
+        /* True: remembered devices neither connect nor advertise. */
+        outOfRange: false,
+        /* What the page asked of the browser, in order: 'chooser', 'getDevices',
+           'watchAdvertisements', 'connect fake-x8-a'. */
+        log: [],
+        /* Writes without response: there must be none. */
+        writesWithoutResponse: 0,
         /* 0 to 8 eighths of full, 9 for USB power. */
         battery: 5,
         /* An answer to the keep-alive question: there must be none. */
@@ -46,24 +61,128 @@
         press: function () {}
     };
 
-    B.supported = function () { return kind !== 'unsupported'; };
+    if (kind === 'unsupported') B.supported = function () { return false; };
 
-    B.connect = function (handlers, options) {
-        return new Promise(function (resolve, reject) {
+    /* The ids of the devices the chooser has given this page, as a browser keeps them. */
+    const PERMITTED_KEY = 'fake-x8-permitted';
+    function permitted() {
+        try {
+            const ids = JSON.parse(localStorage.getItem(PERMITTED_KEY));
+            return Array.isArray(ids) ? ids : [];
+        } catch (error) {
+            return [];
+        }
+    }
+    function permit(id) {
+        const ids = permitted();
+        if (ids.indexOf(id) < 0) ids.push(id);
+        try { localStorage.setItem(PERMITTED_KEY, JSON.stringify(ids)); } catch (error) { /* Private window. */ }
+    }
+
+    function failure(name, message) {
+        const error = new Error(message);
+        error.name = name;
+        return error;
+    }
+
+    /* A characteristic as Web Bluetooth gives it. `written(bytes)` gets each write. */
+    function characteristic(written) {
+        const self = new EventTarget();
+        self.notifying = false;
+        self.value = null;
+        self.startNotifications = function () {
+            self.notifying = true;
+            return Promise.resolve(self);
+        };
+        self.notify = function (bytes) {
+            if (!self.notifying) return;
+            self.value = new DataView(Uint8Array.from(bytes).buffer);
+            self.dispatchEvent(new Event('characteristicvaluechanged'));
+        };
+        self.writeValueWithResponse = function (bytes) {
+            try {
+                written(Uint8Array.from(bytes));
+                return Promise.resolve();
+            } catch (error) {
+                return Promise.reject(error);
+            }
+        };
+        self.writeValueWithoutResponse = function (bytes) {
+            fake.writesWithoutResponse += 1;
+            return self.writeValueWithResponse(bytes);
+        };
+        return self;
+    }
+
+    function fakeDevice(id) {
+        const device = new EventTarget();
+        let session = null;
+        let advertised = false;
+        device.id = id;
+        device.name = 'Portacapture X8';
+        const server = {
+            getPrimaryService: function () {
+                return Promise.resolve({
+                    getCharacteristic: function (uuid) { return Promise.resolve(uuid === B.FIFO ? session.fifo : session.credits); }
+                });
+            }
+        };
+        device.gatt = {
+            connected: false,
+            connect: function () {
+                fake.log.push('connect ' + id);
+                return new Promise(function (resolve, reject) {
+                    setTimeout(function () {
+                        if (fake.connectError === 'NetworkError' || fake.outOfRange || (fake.needsAdvertisement && !advertised)) {
+                            reject(failure('NetworkError', 'GATT Server is disconnected.'));
+                            return;
+                        }
+                        session = open(device);
+                        device.gatt.connected = true;
+                        resolve(server);
+                    }, 400);
+                });
+            },
+            disconnect: function () { if (session) session.close(); }
+        };
+        device.watchAdvertisements = function () {
+            fake.log.push('watchAdvertisements');
             setTimeout(function () {
-                if (fake.connectError) {
-                    const error = new Error(fake.connectError === 'NotFoundError' ? 'User cancelled the requestDevice() chooser.' : 'GATT Server is disconnected.');
-                    error.name = fake.connectError;
-                    reject(error);
-                    return;
-                }
-                resolve(open(handlers, options));
-            }, 400);
-        });
-    };
+                if (fake.outOfRange) return;
+                advertised = true;
+                device.dispatchEvent(new Event('advertisementreceived'));
+            }, 300);
+            return Promise.resolve();
+        };
+        return device;
+    }
 
-    function open(handlers, options) {
-        const useCredits = !(options && options.credits === false);
+    const devices = [fakeDevice('fake-x8-a'), fakeDevice('fake-x8-b')];
+
+    const bluetooth = {
+        requestDevice: function () {
+            fake.log.push('chooser');
+            if (fake.connectError === 'NotFoundError') return Promise.reject(failure('NotFoundError', 'User cancelled the requestDevice() chooser.'));
+            const device = devices[fake.chooserPick];
+            permit(device.id);
+            return Promise.resolve(device);
+        }
+    };
+    Object.defineProperty(bluetooth, 'getDevices', {
+        get: function () {
+            if (!fake.hasGetDevices) return undefined;
+            return function () {
+                fake.log.push('getDevices');
+                const ids = permitted();
+                return Promise.resolve(devices.filter(function (device) { return ids.indexOf(device.id) >= 0; }));
+            };
+        }
+    });
+    if (kind !== 'unsupported') Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: bluetooth });
+
+    function open(device) {
+        /* The page uses flow control when it has turned on the Credits notifications. */
+        const useCredits = function () { return credits.notifying; };
         /* Credits the page holds for writing, and the adapter holds for notifying. */
         let pageCredits = 0;
         let adapterCredits = 0;
@@ -83,34 +202,30 @@
 
         /* The adapter gives the page 4 credits at a time, when the page has 1 or none. */
         function giveCredits() {
-            if (!useCredits || !up || pageCredits > 1) return;
+            if (!useCredits() || !up || pageCredits > 1) return;
             pageCredits += 4;
-            setTimeout(function () { if (up) page.credits(Uint8Array.of(4)); }, 30);
+            setTimeout(function () { if (up) credits.notify([4]); }, 30);
         }
 
-        /* The page's side of the link. What it writes arrives at the fake as frames. */
+        /* What the page writes to FIFO arrives at the fake as frames. */
         const fromPage = new B.FrameReader();
-        const page = B.link({
-            writeFifo: function (bytes) {
-                if (!up) return Promise.reject(new Error('GATT Server is disconnected.'));
-                fake.fifoWrites.push(bytes.length);
-                if (useCredits) {
-                    if (pageCredits <= 0) fake.creditErrors += 1;
-                    pageCredits -= 1;
-                    giveCredits();
-                }
-                fromPage.push(bytes).forEach(function (packet) { setTimeout(function () { if (up) react(packet); }, 20); });
-                return Promise.resolve();
-            },
-            writeCredits: function (bytes) {
-                if (!up) return Promise.reject(new Error('GATT Server is disconnected.'));
-                fake.creditWrites.push(bytes[0]);
-                adapterCredits += bytes[0];
-                /* The first grant opens the port, and the adapter answers with its own. */
+        const fifo = characteristic(function (bytes) {
+            if (!up) throw failure('NetworkError', 'GATT Server is disconnected.');
+            fake.fifoWrites.push(bytes.length);
+            if (useCredits()) {
+                if (pageCredits <= 0) fake.creditErrors += 1;
+                pageCredits -= 1;
                 giveCredits();
-                return Promise.resolve();
             }
-        }, handlers, options);
+            fromPage.push(bytes).forEach(function (packet) { setTimeout(function () { if (up) react(packet); }, 20); });
+        });
+        const credits = characteristic(function (bytes) {
+            if (!up) throw failure('NetworkError', 'GATT Server is disconnected.');
+            fake.creditWrites.push(bytes[0]);
+            adapterCredits += bytes[0];
+            /* The first grant opens the port, and the adapter answers with its own. */
+            giveCredits();
+        });
 
         /* The X8 puts 4 spare bytes after the 14, and a notification can end anywhere. Each
            notification uses one of the credits the page granted. */
@@ -118,11 +233,11 @@
             const bytes = Uint8Array.from([].concat(Array.from(packet), payload || [0, 0, 0, 0]));
             const frame = B.frame(bytes);
             for (let i = 0; i < frame.length; i += 7) {
-                if (useCredits) {
+                if (useCredits()) {
                     if (adapterCredits <= 0) fake.creditErrors += 1;
                     adapterCredits -= 1;
                 }
-                page.receive(frame.slice(i, i + 7));
+                fifo.notify(frame.slice(i, i + 7));
             }
         }
 
@@ -281,9 +396,9 @@
         function close() {
             if (!up) return;
             up = false;
-            page.close();
             timers.forEach(function (timer) { clearInterval(timer); clearTimeout(timer); });
-            if (handlers.disconnected) handlers.disconnected();
+            device.gatt.connected = false;
+            device.dispatchEvent(new Event('gattserverdisconnected'));
         }
 
         timers.push(setInterval(function () {
@@ -301,14 +416,12 @@
 
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
-           screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery. */
+           screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
+           needsAdvertisement, outOfRange. */
         fake.drop = close;
         fake.press = pressButton;
 
-        /* As the page's connect does: notifications are on, then the first grant. */
-        page.open();
-
-        return { send: page.send, disconnect: close, name: fake.name };
+        return { fifo: fifo, credits: credits, close: close };
     }
 
     window.FakeX8 = fake;

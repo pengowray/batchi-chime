@@ -27,7 +27,7 @@ The page is published with GitHub Pages from `main`; `CNAME` gives it the addres
 
 `audiomothchime.js` and `audiomothchime_connector.js` are unmodified copies of Open Acoustic Devices' MIT-licensed library (`LICENSE-audiomoth.txt`).
 
-`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
+`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
 
 The chirp encoder has not been tried on a real PippyG. To test it:
 
@@ -61,11 +61,23 @@ To test a recording on any firmware, record the chime on the X8 at 192 kHz, copy
 cargo run --release -p chime --example decode_wav -- FILE.wav
 ```
 
+## Remembered X8s
+
+Both X8 tabs share a list of remembered X8s, kept in this browser (`x8_devices.js`). Each has a name, its X8 code, and the Web Bluetooth device id once it has been connected. The list's row appears at the top of both tabs once an X8 is remembered: a menu to switch or add, and Edit for the name and `Forget this X8`. The first X8 is remembered when a whole X8 code is typed or scanned, or when a Bluetooth connection is made. The X8 code field shows and changes the selected X8's code.
+
+A scanned link with a code (`#x8-493817`) selects the remembered X8 that has that code; or gives the code to the selected X8, if it has none; or adds a new X8 with it.
+
+After a Bluetooth connection the device's id is kept on the selected X8. The next `Connect to X8` connects to that device without the browser's chooser, where the browser has `navigator.bluetooth.getDevices`; when that fails the chooser opens.
+
+```bash
+node --test tools/test_x8_devices.mjs
+```
+
 ## The X8 Bluetooth tab
 
-The tab has not been tried with a real AK-BT1. The protocol was read from TASCAM's stock firmware; the notes are in `work/notes/bluetooth-messages.md` of the firmware's working folder. REC, HOME, PLAY and MARK are TASCAM's own remote buttons and need no bat firmware. The bat commands use three message numbers that bat firmware B298 adds (0x4240 status, 0x4241 command, 0x4242 location); the page asks for the status on connecting and hides the commands when the X8 refuses it. The location field and the Headphones while recording choice are the same elements as on the Tascam X8 tab, moved to whichever of the two tabs is open. No X8 code is used over Bluetooth.
+The tab has not been tried with a real AK-BT1. The protocol was read from TASCAM's stock firmware; [docs/BLUETOOTH.md](https://github.com/pengowray/oversample-tascam-firmware/blob/main/docs/BLUETOOTH.md) in the firmware repository describes it. REC, HOME, PLAY and MARK are TASCAM's own remote buttons and need no bat firmware. The bat commands use three message numbers that bat firmware B298 adds (0x4240 status, 0x4241 command, 0x4242 location); the page asks for the status on connecting and hides the commands when the X8 refuses it. The location field and the Headphones while recording choice are the same elements as on the Tascam X8 tab, moved to whichever of the two tabs is open. No X8 code is used over Bluetooth.
 
-To try the tab with no adapter, open `http://localhost:8743/?fake-x8#x8bt`. `?fake-x8=stock` is an X8 without bat firmware, `?fake-x8=silent` one that never answers the bat packets, and `?fake-x8=unsupported` a browser without Web Bluetooth. In the browser console, `FakeX8` has switches for the rest: `FakeX8.nextResult = 5`, `FakeX8.screenOpen = false`, `FakeX8.givesResults = false`, `FakeX8.drop()`.
+To try the tab with no adapter, open `http://localhost:8743/?fake-x8#x8bt`. `?fake-x8=stock` is an X8 without bat firmware, `?fake-x8=silent` one that never answers the bat packets, and `?fake-x8=unsupported` a browser without Web Bluetooth. In the browser console, `FakeX8` has switches for the rest: `FakeX8.nextResult = 5`, `FakeX8.screenOpen = false`, `FakeX8.givesResults = false`, `FakeX8.drop()`, and for remembered devices `FakeX8.chooserPick = 1` (the second of two fake X8s), `FakeX8.hasGetDevices = false`, `FakeX8.needsAdvertisement = true`, `FakeX8.outOfRange = true`. The fake is a fake `navigator.bluetooth`, so the page's own connection code runs against it.
 
 The connection does what TASCAM's Android app does: the serial port service's flow control (credits), every write with response, the app's 13 start-up requests in one write, and no answer to the X8's keep-alive. `?x8-no-credits` leaves the flow control out, in case the first test with an adapter needs it.
 

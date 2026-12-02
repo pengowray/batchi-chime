@@ -5,9 +5,8 @@
    Android app (Portacapture Control 2.0.0), whose behaviour the connection copies: flow
    control with credits, every write with response, no answer to the keep-alive, and the
    same first requests. Nothing here has been tried against an AK-BT1 yet.
-   work/notes/bluetooth-app.md in the same working folder has what the app does. work/notes/bluetooth-messages.md in the
-   oversample-tascam-firmware working folder has the evidence for each packet.
-   tools/test_x8_bt.mjs tests the framing and the packets. */
+   docs/BLUETOOTH.md in the oversample-tascam-firmware repository describes the protocol
+   and what TASCAM's app does. tools/test_x8_bt.mjs tests the framing and the packets. */
 (function (root) {
     /* u-blox serial port service: https://github.com/u-blox/sps */
     const SERVICE = '2456e1b9-26e2-8f83-e744-f34f01e9d701';
@@ -433,21 +432,69 @@
         return { open: open, send: send, receive: receive, credits: credits, close: close };
     }
 
+    const KNOWN_DEVICE_WAIT_MS = 5000;
+
+    function within(ms, promise) {
+        return Promise.race([promise, new Promise(function (resolve, reject) {
+            setTimeout(function () { reject(new Error('Timed out.')); }, ms);
+        })]);
+    }
+
+    /* Ends when the browser has received an advertisement from `device`. */
+    function seen(device) {
+        const stop = new AbortController();
+        const heard = new Promise(function (resolve) {
+            device.addEventListener('advertisementreceived', resolve, { once: true });
+        });
+        return within(KNOWN_DEVICE_WAIT_MS, device.watchAdvertisements({ signal: stop.signal }).then(function () { return heard; }))
+            .finally(function () { stop.abort(); });
+    }
+
+    /* Connects to the device that this browser was given on an earlier visit, with no
+       chooser. Returns { device, server }, or null when the browser cannot list its devices
+       (navigator.bluetooth.getDevices), no longer has this one, or cannot reach it. Some
+       versions of Chrome connect to a remembered device only after an advertisement from
+       it, so that is tried second. */
+    async function connectKnown(deviceId) {
+        const bluetooth = root.navigator.bluetooth;
+        if (!deviceId || !bluetooth.getDevices) return null;
+        try {
+            const devices = await bluetooth.getDevices();
+            const device = devices.find(function (known) { return known.id === deviceId; });
+            if (!device) return null;
+            try {
+                return { device: device, server: await within(KNOWN_DEVICE_WAIT_MS, device.gatt.connect()) };
+            } catch (error) {
+                if (!device.watchAdvertisements) return null;
+            }
+            await seen(device);
+            return { device: device, server: await within(KNOWN_DEVICE_WAIT_MS, device.gatt.connect()) };
+        } catch (error) {
+            return null;
+        }
+    }
+
     /* Connects to an X8 with Web Bluetooth. Must be called from a tap or click.
        `handlers.packet(parsed, bytes)` gets each packet from the X8, and
        `handlers.disconnected()` is called when the link drops, also after disconnect().
+       `options.deviceId` is the id of a device connected on an earlier visit: it is tried
+       first, and the browser's chooser opens only when that fails. The chooser needs a
+       recent tap, so after a long failed try it can be refused; the caller then asks again
+       without the id.
        `options.credits: false` leaves out the flow control (see link).
-       Returns { send(packets), disconnect(), name }.
+       Returns { send(packets), disconnect(), name, id, chosen }: `id` is the device's id
+       for a later visit, and `chosen` is true when the chooser was used.
        Callers use X8Bluetooth.connect, so a test can put another function there. */
     async function connect(handlers, options) {
         const useCredits = !(options && options.credits === false);
+        const known = await connectKnown(options && options.deviceId);
         /* TASCAM's app picks the device by these two exact names and does not look at the
            advertised services. The service filter is for an adapter with another name. */
-        const device = await root.navigator.bluetooth.requestDevice({
+        const device = known ? known.device : await root.navigator.bluetooth.requestDevice({
             filters: [{ name: 'Portacapture X8' }, { name: 'Portacapture X6' }, { services: [SERVICE] }],
             optionalServices: [SERVICE]
         });
-        const server = await device.gatt.connect();
+        const server = known ? known.server : await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE);
         const fifo = await service.getCharacteristic(FIFO);
         const credits = useCredits ? await service.getCharacteristic(CREDITS) : null;
@@ -477,7 +524,7 @@
         await fifo.startNotifications();
         await x8.open();
 
-        return { send: x8.send, disconnect: function () { device.gatt.disconnect(); }, name: device.name || '' };
+        return { send: x8.send, disconnect: function () { device.gatt.disconnect(); }, name: device.name || '', id: device.id || '', chosen: !known };
     }
 
     root.X8Bluetooth = {

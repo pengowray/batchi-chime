@@ -105,6 +105,19 @@
             element('bt-supported').hidden = !supported;
         }
 
+        /* The X8s this browser remembers (x8_devices.js). The selected one is the X8 that
+           Connect to X8 connects to: with the browser's chooser the first time, and after
+           that by the device id the browser gave, where the browser allows it. */
+        const devices = shared.devices;
+        /* The id of the connected device, or null. */
+        let connectedId = null;
+        /* True after a failed try with a remembered device id: the next press goes straight
+           to the chooser, which a browser shows only soon after a tap. */
+        let chooserNext = false;
+        /* True while a new connection's device is being remembered, which changes the list
+           without the user choosing another X8. */
+        let remembering = false;
+
         /* One connection's state. `link` is null when not connected. */
         let link = null;
         let linkState = 'none'; /* none, connecting, connected, lost, failed */
@@ -196,7 +209,8 @@
         function show() {
             const connected = linkState === 'connected';
             const state = element('bt-link');
-            state.textContent = connected ? TEXT.connected(link.name) : linkState === 'connecting' ? TEXT.connecting
+            const target = devices.selected();
+            state.textContent = connected ? TEXT.connected(target && target.bluetoothId === connectedId ? target.name : link.name) : linkState === 'connecting' ? TEXT.connecting
                 : linkState === 'lost' ? TEXT.lost : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
             state.classList.toggle('error', linkState === 'lost' || linkState === 'failed');
             const button = element('bt-connect');
@@ -285,6 +299,7 @@
         function endLink(nextState) {
             session += 1;
             link = null;
+            connectedId = null;
             linkState = nextState;
             bat = 'unknown';
             batStatus = null;
@@ -309,14 +324,17 @@
             const mine = session;
             linkState = 'connecting';
             show();
+            const target = devices.selected();
+            const deviceId = target && target.bluetoothId && !chooserNext ? target.bluetoothId : null;
             let opened;
             try {
                 opened = await B.connect({
                     packet: function (parsed) { if (mine === session) onPacket(parsed); },
                     /* This also follows a pressed Disconnect, which has moved the session on. */
                     disconnected: function () { if (mine === session) endLink('lost'); }
-                }, { credits: !query.has('x8-no-credits') });
+                }, { credits: !query.has('x8-no-credits'), deviceId: deviceId });
             } catch (error) {
+                chooserNext = deviceId !== null;
                 if (mine !== session) return;
                 /* Closing the browser's chooser without picking an X8 is not a failure. */
                 failure = error && error.message ? error.message.replace(/\.$/, '') + '.' : 'reason unknown.';
@@ -328,8 +346,18 @@
                 opened.disconnect();
                 return;
             }
+            chooserNext = false;
             link = opened;
             linkState = 'connected';
+            if (opened.id) {
+                connectedId = opened.id;
+                /* The remembered id did not connect and the chooser gave another device: the
+                   user pressed Connect for the selected X8, so the new id replaces its old one. */
+                remembering = true;
+                if (deviceId && opened.chosen && opened.id !== deviceId && !devices.findByBluetoothId(opened.id)) devices.clearBluetoothId(target.id);
+                devices.takeBluetoothDevice(opened.id, opened.name);
+                remembering = false;
+            }
             clearLive();
             show();
             /* The same first requests as TASCAM's app, in one write. They wait in the link
@@ -454,6 +482,15 @@
         element('bt-stop').addEventListener('click', function () { command(element('bt-stop').textContent, C.STOP, 0); });
         section.querySelectorAll('[data-mode]').forEach(function (button) {
             button.addEventListener('click', function () { command(TEXT.mode(button.textContent), C.LISTEN, Number(button.dataset.mode)); });
+        });
+
+        /* Selecting or forgetting an X8 while another is connected ends that connection. A
+           new name shows in the connection's line. */
+        devices.onChange(function () {
+            const target = devices.selected();
+            if (remembering) return;
+            if (linkState === 'connected' && connectedId !== null && (!target || target.bluetoothId !== connectedId)) disconnect();
+            else show();
         });
 
         showSupport();

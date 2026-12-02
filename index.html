@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=14">
+<link rel="stylesheet" href="setup.css?v=15">
 </head>
 <body>
 <main>
@@ -25,6 +25,21 @@
   </div>
 
   <section id="panel-x8" role="tabpanel" aria-labelledby="tab-x8" hidden>
+    <div class="slot" data-slot="devices">
+    <div class="devices" id="x8-devices" data-shared="devices" hidden>
+      <div class="device-row">
+        <label for="x8-device">X8</label>
+        <select id="x8-device"></select>
+        <button class="plain" id="x8-device-edit" type="button" aria-expanded="false" aria-controls="x8-device-editor">Edit</button>
+      </div>
+      <div class="device-editor" id="x8-device-editor" hidden>
+        <label for="x8-device-name">Name</label>
+        <input id="x8-device-name" type="text" maxlength="30" autocomplete="off">
+        <p class="hint" id="x8-device-kept"></p>
+        <button class="plain" id="x8-device-forget" type="button">Forget this X8</button>
+      </div>
+    </div>
+    </div>
     <p class="code-banner" id="x8-code-banner" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="x8-code-banner-text"></span></p>
     <button class="send" id="x8-clock" type="button"></button>
     <div class="remote-buttons">
@@ -109,6 +124,7 @@
   <section id="panel-x8bt" role="tabpanel" aria-labelledby="tab-x8bt" hidden>
     <p class="note" id="bt-unsupported" hidden>This browser has no Web Bluetooth: use the <a href="#x8">Tascam X8 tab</a>, or open this page in Chrome or Edge on Android or a computer.</p>
     <div id="bt-supported">
+      <div class="slot" data-slot="devices"></div>
       <div class="link-row">
         <p class="link-state" id="bt-link" role="status"></p>
         <button class="link-button" id="bt-connect" type="button"></button>
@@ -281,8 +297,9 @@
 <script src="audiomothchime_connector.js?v=4"></script>
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
-<script src="x8_bt.js?v=2"></script>
-<script src="x8_bt_tab.js?v=4"></script>
-<script src="setup.js?v=14"></script>
+<script src="x8_devices.js?v=1"></script>
+<script src="x8_bt.js?v=3"></script>
+<script src="x8_bt_tab.js?v=5"></script>
+<script src="setup.js?v=15"></script>
 </body>
 </html>
