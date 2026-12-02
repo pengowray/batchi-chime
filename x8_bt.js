@@ -1,10 +1,11 @@
 'use strict';
 
 /* The Tascam X8's Bluetooth remote protocol, for the AK-BT1 adapter. It was read from the
-   stock firmware (V2.03) and from u-blox's serial port service documents. Nothing here has
-   been tried against an AK-BT1 yet. Not known until then: whether the adapter wants the
-   service's flow control (credits), the byte order of UTF-16 text, and which of the two
-   counter values is the take's elapsed time. work/notes/bluetooth-messages.md in the
+   stock firmware (V2.03), from u-blox's serial port service documents, and from TASCAM's
+   Android app (Portacapture Control 2.0.0), whose behaviour the connection copies: flow
+   control with credits, every write with response, no answer to the keep-alive, and the
+   same first requests. Nothing here has been tried against an AK-BT1 yet.
+   work/notes/bluetooth-app.md in the same working folder has what the app does. work/notes/bluetooth-messages.md in the
    oversample-tascam-firmware working folder has the evidence for each packet.
    tools/test_x8_bt.mjs tests the framing and the packets. */
 (function (root) {
@@ -15,15 +16,27 @@
 
     const PACKET_LENGTH = 14;
 
-    const CLASS = { BUTTON: 0x10, STATUS: 0x20, SETTING: 0x30, FILE: 0x40, PAYLOAD: 0xf0 };
+    /* OUTPUT is class 0x00: what the X8 sends over Bluetooth, as TASCAM's app asks for it. */
+    const CLASS = { OUTPUT: 0x00, BUTTON: 0x10, STATUS: 0x20, SETTING: 0x30, FILE: 0x40, PAYLOAD: 0xf0 };
+    /* ALL_SETTINGS and ALL_STATUS ask the X8 to send every setting and every status. OFF and
+       ON stop and start the X8's sending; the app uses them when it goes to the background. */
+    const OUTPUT = { ALL_SETTINGS: 0x15, ALL_STATUS: 0x1e, OFF: 0x1f, ON: 0x20 };
     const KIND = { SET: 0x41, GET: 0x42, FROM_X8: 0x20, KEEP_ALIVE: 0x22 };
     /* The X8 answers a packet it refuses by sending it back with one of these kinds. */
     const REFUSAL = { 0xa2: 'not allowed now', 0xa5: 'unknown', 0xa9: 'payload buffer full', 0xaa: 'payload too long' };
 
-    /* Remote button numbers, which the X8 turns into its own button presses. */
-    const BUTTON = { HOME: 0x08, PLAY: 0x09, REC: 0x0b, MARK: 0x18 };
+    /* Remote button numbers, which the X8 turns into its own button presses. The numbers
+       are the ones TASCAM's app sends. HOME is also stop. */
+    const BUTTON = { HOME: 0x08, PLAY: 0x09, REC: 0x0b, FF: 0x0e, REW: 0x0f, NEXT_MARK: 0x10, PREVIOUS_MARK: 0x11, MARK: 0x18 };
 
-    const STATUS = { TRANSPORT: 0x00, COUNTER: 0x11, FLAGS: 0x20, CARD_SIZE: 0x30, REMAINING: 0x31, KEEP_ALIVE: 0x80 };
+    const STATUS = {
+        TRANSPORT: 0x00, COUNTER: 0x11, FLAGS: 0x20, TRACKS_PLAYING: 0x21, TRACKS_RECORDING: 0x22, PLAY_BITMAP: 0x26,
+        CARD_SIZE: 0x30, REMAINING: 0x31, KEEP_ALIVE: 0x80
+    };
+    /* Sub-commands of STATUS.FLAGS. */
+    const FLAG = { BATTERY: 0x05, MIC_MODE: 0x10, METRONOME: 0x13 };
+    /* Sub-command of PAYLOAD.INFO for the model name and firmware version. */
+    const INFO_DEVICE = 0x02;
     const PAYLOAD = { INFO: 0x00, METERS: 0x30, FILE_NAME: 0x32, CAUTION: 0x33, ERROR: 0x34, CONFIRM: 0x39 };
 
     /* Bat firmware B298 and later answers these three message numbers in the settings class.
@@ -33,9 +46,11 @@
     /* The same command and listening mode numbers as the phone remote by sound. */
     const BAT_COMMAND = { START: 1, STOP: 2, SET_CLOCK: 3, LISTEN: 4 };
 
+    /* 0x88 to 0x8A are the recording guide's three pages: TASCAM's app shows the guide for
+       them. Whether the X8 is writing a take in these states is not known. */
     const TRANSPORT = {
-        0x10: 'stopped', 0x11: 'playing', 0x12: 'paused', 0x81: 'standby', 0x82: 'recording',
-        0x88: 'recording', 0x89: 'recording', 0x8a: 'recording'
+        0x10: 'stopped', 0x11: 'playing', 0x12: 'paused', 0x13: 'search-forward', 0x14: 'search-back',
+        0x81: 'standby', 0x82: 'recording', 0x88: 'guide', 0x89: 'guide', 0x8a: 'guide'
     };
 
     /* Consistent Overhead Byte Stuffing: the result has no zero byte. */
@@ -161,10 +176,25 @@
         return packet(CLASS.PAYLOAD, KIND.SET, [PAYLOAD.FILE_NAME]);
     }
 
-    /* The answer to the X8's keep-alive question. The X8 restarts its timer on any
-       status-class packet, whatever the kind. */
-    function keepAliveAnswer() {
-        return packet(CLASS.STATUS, KIND.SET, [STATUS.KEEP_ALIVE]);
+    /* The first requests after connecting, the same 13 in the same order as TASCAM's app,
+       which sends them all in one write: the state the app shows, then every status and
+       every setting, then the model name and firmware version. */
+    function startUpRequests() {
+        return [
+            getStatus(STATUS.TRANSPORT),
+            getStatus(STATUS.COUNTER),
+            getStatus(STATUS.REMAINING),
+            getFileName(),
+            getStatus(STATUS.FLAGS, FLAG.MIC_MODE),
+            getStatus(STATUS.FLAGS, FLAG.BATTERY),
+            getStatus(STATUS.TRACKS_PLAYING),
+            getStatus(STATUS.TRACKS_RECORDING),
+            getStatus(STATUS.PLAY_BITMAP),
+            getStatus(STATUS.FLAGS, FLAG.METRONOME),
+            packet(CLASS.OUTPUT, KIND.SET, [OUTPUT.ALL_STATUS]),
+            packet(CLASS.OUTPUT, KIND.SET, [OUTPUT.ALL_SETTINGS]),
+            packet(CLASS.PAYLOAD, KIND.SET, [PAYLOAD.INFO, INFO_DEVICE])
+        ];
     }
 
     /* A location in the 7 bytes that an AudioMoth chime holds, in the chime's own byte order:
@@ -202,7 +232,7 @@
         return getSetting(BAT.STATUS);
     }
 
-    /* Low byte first is assumed: the X8's processor stores text that way. */
+    /* Low byte first, as TASCAM's app reads it. */
     function utf16(bytes) {
         let text = '';
         for (let i = 0; i + 1 < bytes.length; i += 2) {
@@ -252,24 +282,33 @@
                 return { type: 'transport', code: bytes[5], state: TRANSPORT[bytes[5]] || 'other' };
             }
             if (command === STATUS.COUNTER) {
-                /* Which of the two is the take's elapsed time is not settled. */
-                return { type: 'counter', rateIndex: bytes[5], seconds: [readU32(bytes, 6), readU32(bytes, 10)] };
+                /* Both in seconds, as TASCAM's app reads them: the counter on the home
+                   screen, and the file's length. The app does not read byte 5; in the
+                   firmware it is the sample rate's index. */
+                return { type: 'counter', rateIndex: bytes[5], counter: readU32(bytes, 6), fileLength: readU32(bytes, 10) };
             }
             if (command === STATUS.REMAINING) return { type: 'remaining', seconds: readU32(bytes, 5) };
+            if (command === STATUS.FLAGS && bytes[5] === FLAG.BATTERY) {
+                /* 0 to 8 is the battery in eighths of full, 9 is USB power, and for 10 or
+                   more TASCAM's app shows nothing. */
+                return { type: 'battery', level: bytes[7] };
+            }
             if (command === STATUS.FLAGS) return { type: 'flag', flag: bytes[5], values: [bytes[6], bytes[7]] };
         }
         if (classByte === CLASS.PAYLOAD) {
             const payload = bytes.slice(PACKET_LENGTH, PACKET_LENGTH + readU16(bytes, 12));
             if (command === PAYLOAD.METERS) {
-                /* Levels are 0 to 99. Bit 7 of the first six is probably overload (a guess from
-                   the stock firmware), so it is taken off the level and given apart. Which
-                   six are inputs and which tracks is not known. */
-                const raw = Array.from(payload.slice(0, 12));
+                /* As TASCAM's app reads them. Each level is 0 to 99 in the low 7 bits. The
+                   payload's first six are inputs 1 to 6, with overload in bit 7, and the
+                   next six are tracks 1 to 6. Offsets 6 and 7 are the stereo output, left
+                   and right. The payload's other 12 bytes pick the app's dB labels. */
+                const low = function (level) { return level & 0x7f; };
                 return {
                     type: 'meters',
-                    levels: raw.map(function (level, i) { return i < 6 ? level & 0x7f : level; }),
-                    overload: raw.slice(0, 6).map(function (level) { return (level & 0x80) !== 0; }),
-                    master: [bytes[6], bytes[7]]
+                    inputs: Array.from(payload.slice(0, 6), low),
+                    overload: Array.from(payload.slice(0, 6), function (level) { return (level & 0x80) !== 0; }),
+                    tracks: Array.from(payload.slice(6, 12), low),
+                    output: [low(bytes[6]), low(bytes[7])]
                 };
             }
             if (command === PAYLOAD.FILE_NAME) return { type: 'file-name', name: utf16(payload) };
@@ -278,15 +317,41 @@
         return { type: 'other', bytes: bytes };
     }
 
-    /* The part of a connection that is not Web Bluetooth: framing, one write at a time,
-       the keep-alive answer and parsing. `writeFrame(bytes)` sends bytes to the X8 and
-       returns a promise. Returns { send(packet), receive(chunk), queued(action) }. The fake
-       X8 (x8_bt_fake.js) uses it too, so the page's tests go through the same framing. */
-    function link(writeFrame, handlers) {
+    /* The serial port service's flow control, with the numbers TASCAM's app uses. */
+    const FIRST_GRANT = 0xfe;
+    const LATER_GRANT = 0x7f;
+    /* How long a packet waits for a credit from the X8 before its send fails. */
+    const CREDIT_WAIT_MS = 5000;
+
+    /* The part of a connection that is not Web Bluetooth: framing, flow control, one write
+       at a time and parsing. The fake X8 (x8_bt_fake.js) uses it too, so the page's tests go
+       through the same framing and the same credits.
+
+       `io.writeFifo(bytes)` and `io.writeCredits(bytes)` write to the two characteristics
+       and return promises. The caller passes each FIFO notification to receive() and each
+       Credits notification to credits(), and calls open() once notifications are on.
+
+       Flow control, as TASCAM's app does it:
+       - open() grants the X8 0xFE credits. Each FIFO notification uses one. When 0x7F or
+         fewer are left, 0x7F more are granted.
+       - Nothing is sent until the X8's adapter grants credits. Each FIFO write uses one,
+         however many packets it holds. With none left the app drops the packet; here it
+         waits for a credit, and its send fails after CREDIT_WAIT_MS.
+       `options.credits: false` leaves all of that out, for an adapter that turns out not to
+       use it.
+
+       The X8's keep-alive question is parsed and not answered: the app never answers it.
+
+       Returns { open(), send(packets), receive(chunk), credits(chunk), close() }. */
+    function link(io, handlers, options) {
+        const useCredits = !(options && options.credits === false);
         const reader = new FrameReader();
         let queue = Promise.resolve();
+        let txCredits = 0;
+        let rxCredits = 0;
+        const waiting = [];
 
-        /* Web Bluetooth refuses a write while another is under way. A failed action is
+        /* Web Bluetooth refuses a write while another is under way. A failed write is
            reported to its own caller and does not stop later ones. */
         function queued(action) {
             const done = queue.then(action);
@@ -294,77 +359,137 @@
             return done;
         }
 
-        function send(bytes) {
-            return queued(function () { return writeFrame(frame(bytes)); });
-        }
-
-        function receive(chunk) {
-            reader.push(chunk).forEach(function (bytes) {
-                const parsed = parse(bytes);
-                if (!parsed) return;
-                if (parsed.type === 'keep-alive') send(keepAliveAnswer()).catch(function () {});
-                if (handlers.packet) handlers.packet(parsed, bytes);
+        /* Ends when this send has a credit, in the order the sends were made. */
+        function takeCredit() {
+            if (!useCredits) return Promise.resolve();
+            if (txCredits > 0 && waiting.length === 0) {
+                txCredits -= 1;
+                return Promise.resolve();
+            }
+            return new Promise(function (resolve, reject) {
+                const wait = { resolve: resolve, reject: reject };
+                wait.timer = setTimeout(function () {
+                    waiting.splice(waiting.indexOf(wait), 1);
+                    reject(new Error('No credits from the X8.'));
+                }, CREDIT_WAIT_MS);
+                waiting.push(wait);
             });
         }
 
-        return { send: send, receive: receive, queued: queued };
+        function credits(chunk) {
+            if (chunk.length === 0) return;
+            txCredits += chunk[0];
+            while (txCredits > 0 && waiting.length > 0) {
+                const wait = waiting.shift();
+                clearTimeout(wait.timer);
+                txCredits -= 1;
+                wait.resolve();
+            }
+        }
+
+        /* One packet, or a list of packets that go in one write and use one credit. */
+        function send(packets) {
+            const list = packets.length > 0 && typeof packets[0] === 'number' ? [packets] : Array.from(packets);
+            const frames = list.map(frame);
+            const bytes = new Uint8Array(frames.reduce(function (total, part) { return total + part.length; }, 0));
+            let at = 0;
+            frames.forEach(function (part) {
+                bytes.set(part, at);
+                at += part.length;
+            });
+            return takeCredit().then(function () {
+                return queued(function () { return io.writeFifo(bytes); });
+            });
+        }
+
+        function receive(chunk) {
+            if (useCredits) {
+                rxCredits -= 1;
+                if (rxCredits <= LATER_GRANT) {
+                    rxCredits += LATER_GRANT;
+                    queued(function () { return io.writeCredits(Uint8Array.of(LATER_GRANT)); }).catch(function () {});
+                }
+            }
+            reader.push(chunk).forEach(function (bytes) {
+                const parsed = parse(bytes);
+                if (parsed && handlers.packet) handlers.packet(parsed, bytes);
+            });
+        }
+
+        function open() {
+            if (!useCredits) return Promise.resolve();
+            rxCredits = FIRST_GRANT;
+            return queued(function () { return io.writeCredits(Uint8Array.of(FIRST_GRANT)); });
+        }
+
+        /* Sends that are waiting for a credit fail now, not after their wait. */
+        function close() {
+            waiting.splice(0).forEach(function (wait) {
+                clearTimeout(wait.timer);
+                wait.reject(new Error('The connection to the X8 ended.'));
+            });
+        }
+
+        return { open: open, send: send, receive: receive, credits: credits, close: close };
     }
 
     /* Connects to an X8 with Web Bluetooth. Must be called from a tap or click.
        `handlers.packet(parsed, bytes)` gets each packet from the X8, and
        `handlers.disconnected()` is called when the link drops, also after disconnect().
-       `options.credits` turns on the service's flow control; whether the AK-BT1 needs it
-       is not known. Returns { send(bytes), disconnect(), name }.
+       `options.credits: false` leaves out the flow control (see link).
+       Returns { send(packets), disconnect(), name }.
        Callers use X8Bluetooth.connect, so a test can put another function there. */
     async function connect(handlers, options) {
-        const useCredits = Boolean(options && options.credits);
-        /* The name filters are for an adapter that does not advertise the service. */
+        const useCredits = !(options && options.credits === false);
+        /* TASCAM's app picks the device by these two exact names and does not look at the
+           advertised services. The service filter is for an adapter with another name. */
         const device = await root.navigator.bluetooth.requestDevice({
-            filters: [{ services: [SERVICE] }, { namePrefix: 'Portacapture' }, { namePrefix: 'TASCAM' }],
+            filters: [{ name: 'Portacapture X8' }, { name: 'Portacapture X6' }, { services: [SERVICE] }],
             optionalServices: [SERVICE]
         });
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE);
         const fifo = await service.getCharacteristic(FIFO);
-        const x8 = link(function (bytes) { return fifo.writeValueWithoutResponse(bytes); }, handlers);
-
-        fifo.addEventListener('characteristicvaluechanged', function (event) {
+        const credits = useCredits ? await service.getCharacteristic(CREDITS) : null;
+        const chunk = function (event) {
             const value = event.target.value;
-            x8.receive(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
-        });
+            return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        };
+        /* Every write is a write with response, as TASCAM's app does. The 13 start-up
+           packets are one write of 221 bytes, which a write with response can carry
+           whatever the connection's packet size. */
+        const x8 = link({
+            writeFifo: function (bytes) { return fifo.writeValueWithResponse(bytes); },
+            writeCredits: function (bytes) { return credits.writeValueWithResponse(bytes); }
+        }, handlers, options);
+
+        fifo.addEventListener('characteristicvaluechanged', function (event) { x8.receive(chunk(event)); });
         device.addEventListener('gattserverdisconnected', function () {
+            x8.close();
             if (handlers.disconnected) handlers.disconnected();
         });
 
-        if (useCredits) {
-            /* The order matters: credits first, then the data. */
-            const credits = await service.getCharacteristic(CREDITS);
+        /* The app's order: Credits notifications, FIFO notifications, then the first grant. */
+        if (credits) {
+            credits.addEventListener('characteristicvaluechanged', function (event) { x8.credits(chunk(event)); });
             await credits.startNotifications();
-            await fifo.startNotifications();
-            /* Each notification from the X8 uses one credit, so keep it topped up. */
-            const grant = function () { return credits.writeValueWithoutResponse(Uint8Array.of(0x20)); };
-            let received = 0;
-            fifo.addEventListener('characteristicvaluechanged', function () {
-                received += 1;
-                if (received % 0x10 === 0) x8.queued(grant).catch(function () {});
-            });
-            await grant();
-        } else {
-            await fifo.startNotifications();
         }
+        await fifo.startNotifications();
+        await x8.open();
 
         return { send: x8.send, disconnect: function () { device.gatt.disconnect(); }, name: device.name || '' };
     }
 
     root.X8Bluetooth = {
         SERVICE: SERVICE, FIFO: FIFO, CREDITS: CREDITS,
-        CLASS: CLASS, KIND: KIND, BUTTON: BUTTON, STATUS: STATUS, PAYLOAD: PAYLOAD,
+        CLASS: CLASS, KIND: KIND, BUTTON: BUTTON, STATUS: STATUS, PAYLOAD: PAYLOAD, OUTPUT: OUTPUT, FLAG: FLAG,
+        FIRST_GRANT: FIRST_GRANT, LATER_GRANT: LATER_GRANT, startUpRequests: startUpRequests,
         BAT: BAT, BAT_COMMAND: BAT_COMMAND, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,
         cobsEncode: cobsEncode, cobsDecode: cobsDecode, frame: frame, FrameReader: FrameReader,
         pressButton: pressButton, getStatus: getStatus, setSetting: setSetting, getSetting: getSetting,
-        getFileName: getFileName, keepAliveAnswer: keepAliveAnswer, parse: parse, connect: connect,
+        getFileName: getFileName, parse: parse, connect: connect,
         supported: function () { return Boolean(root.navigator && root.navigator.bluetooth); }
     };
 }(typeof window === 'undefined' ? globalThis : window));

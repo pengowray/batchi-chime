@@ -9,8 +9,11 @@
      ?fake-x8=unsupported  as a browser with no Web Bluetooth
 
    It replaces X8Bluetooth.connect and X8Bluetooth.supported. Packets cross in both
-   directions as the same frames a real link carries, through X8Bluetooth.link. How the
-   fake reacts to buttons is made up for the test; only the packet layouts follow the X8.
+   directions as the same frames a real link carries, through X8Bluetooth.link, with the
+   serial port service's credits: the fake's adapter hands out a few credits at a time and
+   counts the ones the page grants it. FakeX8.creditErrors counts writes and notifications
+   that had no credit; it must stay 0. How the fake reacts to buttons is made up for the
+   test; only the packet layouts follow the X8.
    window.FakeX8 has switches for the browser console, listed at the end of this file. */
 (function () {
     const B = window.X8Bluetooth;
@@ -29,7 +32,14 @@
         /* 'NotFoundError' is what a browser gives when the chooser is closed. */
         connectError: null,
         name: 'Portacapture X8',
+        /* 0 to 8 eighths of full, 9 for USB power. */
+        battery: 5,
+        /* An answer to the keep-alive question: there must be none. */
         keepAliveAnswers: 0,
+        /* What the page wrote: each write to FIFO (its length) and to Credits (its byte). */
+        fifoWrites: [],
+        creditWrites: [],
+        creditErrors: 0,
         lastLocation: null,
         lastCommand: null,
         drop: function () {},
@@ -38,7 +48,7 @@
 
     B.supported = function () { return kind !== 'unsupported'; };
 
-    B.connect = function (handlers) {
+    B.connect = function (handlers, options) {
         return new Promise(function (resolve, reject) {
             setTimeout(function () {
                 if (fake.connectError) {
@@ -47,12 +57,20 @@
                     reject(error);
                     return;
                 }
-                resolve(open(handlers));
+                resolve(open(handlers, options));
             }, 400);
         });
     };
 
-    function open(handlers) {
+    function open(handlers, options) {
+        const useCredits = !(options && options.credits === false);
+        /* Credits the page holds for writing, and the adapter holds for notifying. */
+        let pageCredits = 0;
+        let adapterCredits = 0;
+        fake.fifoWrites = [];
+        fake.creditWrites = [];
+        fake.creditErrors = 0;
+        fake.keepAliveAnswers = 0;
         let up = true;
         let transport = 0x10;
         let seconds = 0;
@@ -63,19 +81,49 @@
         let resultMode = 0;
         const timers = [];
 
+        /* The adapter gives the page 4 credits at a time, when the page has 1 or none. */
+        function giveCredits() {
+            if (!useCredits || !up || pageCredits > 1) return;
+            pageCredits += 4;
+            setTimeout(function () { if (up) page.credits(Uint8Array.of(4)); }, 30);
+        }
+
         /* The page's side of the link. What it writes arrives at the fake as frames. */
         const fromPage = new B.FrameReader();
-        const page = B.link(function (frame) {
-            if (!up) return Promise.reject(new Error('GATT Server is disconnected.'));
-            fromPage.push(frame).forEach(function (bytes) { setTimeout(function () { if (up) react(bytes); }, 20); });
-            return Promise.resolve();
-        }, handlers);
+        const page = B.link({
+            writeFifo: function (bytes) {
+                if (!up) return Promise.reject(new Error('GATT Server is disconnected.'));
+                fake.fifoWrites.push(bytes.length);
+                if (useCredits) {
+                    if (pageCredits <= 0) fake.creditErrors += 1;
+                    pageCredits -= 1;
+                    giveCredits();
+                }
+                fromPage.push(bytes).forEach(function (packet) { setTimeout(function () { if (up) react(packet); }, 20); });
+                return Promise.resolve();
+            },
+            writeCredits: function (bytes) {
+                if (!up) return Promise.reject(new Error('GATT Server is disconnected.'));
+                fake.creditWrites.push(bytes[0]);
+                adapterCredits += bytes[0];
+                /* The first grant opens the port, and the adapter answers with its own. */
+                giveCredits();
+                return Promise.resolve();
+            }
+        }, handlers, options);
 
-        /* The X8 puts 4 spare bytes after the 14, and a notification can end anywhere. */
+        /* The X8 puts 4 spare bytes after the 14, and a notification can end anywhere. Each
+           notification uses one of the credits the page granted. */
         function toPage(packet, payload) {
             const bytes = Uint8Array.from([].concat(Array.from(packet), payload || [0, 0, 0, 0]));
             const frame = B.frame(bytes);
-            for (let i = 0; i < frame.length; i += 7) page.receive(frame.slice(i, i + 7));
+            for (let i = 0; i < frame.length; i += 7) {
+                if (useCredits) {
+                    if (adapterCredits <= 0) fake.creditErrors += 1;
+                    adapterCredits -= 1;
+                }
+                page.receive(frame.slice(i, i + 7));
+            }
         }
 
         function from(classByte, rest) {
@@ -118,6 +166,22 @@
                 payload.push(level);
             }
             toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.METERS, 0, 50, 50, 50, 99, 0, 0, 0, 24]), payload);
+        }
+        function sendBattery() {
+            toPage(from(B.CLASS.STATUS, [B.STATUS.FLAGS, B.FLAG.BATTERY, 0, fake.battery]));
+        }
+        function sendAllStatus() {
+            toPage(from(B.CLASS.STATUS, [B.STATUS.TRANSPORT, transport]));
+            sendCounter();
+            sendRemaining();
+            sendFileName();
+            sendBattery();
+        }
+        function sendDeviceInformation() {
+            const payload = Array.from('DR-TURBO', function (letter) { return letter.charCodeAt(0); });
+            while (payload.length < 16) payload.push(0);
+            payload.push(0, 2, 0, 3, 0, 1, 0, 0);
+            toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.INFO, 2, 0, 0, 0, 0, 0, 0, 0, payload.length]), payload);
         }
         function sendBatStatus() {
             toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, fake.screenOpen ? 1 : 0, fake.mode, result, resultCount, resultMode]));
@@ -174,7 +238,15 @@
                 if (bytes[4] === B.STATUS.TRANSPORT) toPage(from(B.CLASS.STATUS, [B.STATUS.TRANSPORT, transport]));
                 else if (bytes[4] === B.STATUS.COUNTER) sendCounter();
                 else if (bytes[4] === B.STATUS.REMAINING) sendRemaining();
-                else refuse(bytes, 0xa5);
+                else if (bytes[4] === B.STATUS.FLAGS && bytes[5] === B.FLAG.BATTERY) sendBattery();
+                /* The app's other start-up requests get an empty answer of their own kind. */
+                else toPage(from(B.CLASS.STATUS, [bytes[4], bytes[5]]));
+            } else if (classByte === B.CLASS.OUTPUT) {
+                if (bytes[4] === B.OUTPUT.ALL_STATUS) sendAllStatus();
+                /* Every setting: the open app stands for them here. */
+                else if (bytes[4] === B.OUTPUT.ALL_SETTINGS) toPage(from(B.CLASS.SETTING, [0x0d, 0x04, 0, 1]));
+            } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.INFO) {
+                sendDeviceInformation();
             } else if (classByte === B.CLASS.STATUS && bytes[4] === B.STATUS.KEEP_ALIVE) {
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
@@ -209,6 +281,7 @@
         function close() {
             if (!up) return;
             up = false;
+            page.close();
             timers.forEach(function (timer) { clearInterval(timer); clearTimeout(timer); });
             if (handlers.disconnected) handlers.disconnected();
         }
@@ -228,9 +301,12 @@
 
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
-           screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError. */
+           screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery. */
         fake.drop = close;
         fake.press = pressButton;
+
+        /* As the page's connect does: notifications are on, then the first grant. */
+        page.open();
 
         return { send: page.send, disconnect: close, name: fake.name };
     }

@@ -67,7 +67,7 @@ The tab has not been tried with a real AK-BT1. The protocol was read from TASCAM
 
 To try the tab with no adapter, open `http://localhost:8743/?fake-x8#x8bt`. `?fake-x8=stock` is an X8 without bat firmware, `?fake-x8=silent` one that never answers the bat packets, and `?fake-x8=unsupported` a browser without Web Bluetooth. In the browser console, `FakeX8` has switches for the rest: `FakeX8.nextResult = 5`, `FakeX8.screenOpen = false`, `FakeX8.givesResults = false`, `FakeX8.drop()`.
 
-Whether the AK-BT1 wants the serial port service's flow control is not known. It is off; `?x8-credits` turns it on.
+The connection does what TASCAM's Android app does: the serial port service's flow control (credits), every write with response, the app's 13 start-up requests in one write, and no answer to the X8's keep-alive. `?x8-no-credits` leaves the flow control out, in case the first test with an adapter needs it.
 
 ```bash
 node --test tools/test_x8_bt.mjs

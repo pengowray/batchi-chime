@@ -263,7 +263,7 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 
 /* 12 levels, each 0 to 99 on one scale, with its number under the bar because a phone has
-   no hover. What the two rows of six are is not known yet, so they are only numbered.
+   no hover: inputs 1 to 6, then tracks 1 to 6.
    OVER has a reserved line above each bar, so nothing moves when it comes and goes; it is
    red with the word, not red alone. */
 .meters { display: grid; grid-template-columns: 3.5rem repeat(6, 1fr); gap: 6px 4px; align-items: end; margin: 0 0 20px; }

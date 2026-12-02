@@ -68,7 +68,7 @@ test('packets from the X8 are read, with 4 spare bytes after the 14', () => {
     assert.deepEqual(B.parse(bytes('44 52 20 20 00 82 00 00 00 00 00 00 00 00 00 00 00 00')),
         { type: 'transport', code: 0x82, state: 'recording' });
     assert.deepEqual(B.parse(bytes('44 52 20 20 11 03 00 00 00 0a 00 00 01 00 00 00 00 00')),
-        { type: 'counter', rateIndex: 3, seconds: [10, 256] });
+        { type: 'counter', rateIndex: 3, counter: 10, fileLength: 256 });
     assert.deepEqual(B.parse(bytes('44 52 20 20 31 00 00 0e 10 00 00 00 00 00')),
         { type: 'remaining', seconds: 3600 });
     assert.deepEqual(B.parse(bytes('44 52 30 20 0d 04 00 07 00 00 00 00 00 00')),
@@ -78,18 +78,49 @@ test('packets from the X8 are read, with 4 spare bytes after the 14', () => {
     assert.equal(B.parse(bytes('41 54 0d 0a')), null);
 });
 
-test('a file name payload is read as UTF-16 with the low byte first (assumed)', () => {
+test('a file name payload is read as UTF-16 with the low byte first, as TASCAM\'s app reads it', () => {
     const packet = bytes('44 52 f0 20 32 00 00 00 00 00 00 00 00 06 41 00 2e 00 57 00');
     assert.deepEqual(B.parse(packet), { type: 'file-name', name: 'A.W' });
 });
 
-test('meters give 12 levels and the two master levels', () => {
-    const header = bytes('44 52 f0 20 30 00 2d 2e 00 63 00 00 00 18');
-    const payload = Uint8Array.from({ length: 24 }, (_, i) => i);
+test('meters give inputs 1 to 6 with overload, tracks 1 to 6 and the stereo output, all in 7 bits', () => {
+    const header = bytes('44 52 f0 20 30 00 ad 2e 00 63 00 00 00 18');
+    const payload = Uint8Array.from({ length: 24 }, (_, i) => i === 1 ? 0x80 | 63 : i === 7 ? 0x80 | 99 : i);
     const parsed = B.parse(Uint8Array.from([...header, ...payload]));
-    assert.equal(parsed.type, 'meters');
-    assert.deepEqual(parsed.levels, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    assert.deepEqual(parsed.master, [0x2d, 0x2e]);
+    assert.deepEqual(parsed, {
+        type: 'meters',
+        inputs: [0, 63, 2, 3, 4, 5],
+        overload: [false, true, false, false, false, false],
+        tracks: [6, 99, 8, 9, 10, 11],
+        output: [0x2d, 0x2e]
+    });
+});
+
+test('the battery is the byte at offset 7 of status 0x20, sub-command 0x05', () => {
+    assert.deepEqual(B.parse(bytes('44 52 20 20 20 05 00 05 00 00 00 00 00 00')), { type: 'battery', level: 5 });
+    assert.deepEqual(B.parse(bytes('44 52 20 20 20 05 00 09 00 00 00 00 00 00')), { type: 'battery', level: 9 });
+    assert.equal(B.parse(bytes('44 52 20 20 20 10 02 00 00 00 00 00 00 00')).type, 'flag');
+});
+
+test('transport states: searching, and the recording guide for 0x88 to 0x8A', () => {
+    const state = (code) => B.parse(Uint8Array.from([0x44, 0x52, 0x20, 0x20, 0x00, code, 0, 0, 0, 0, 0, 0, 0, 0])).state;
+    assert.deepEqual([0x10, 0x11, 0x12, 0x13, 0x14, 0x81, 0x82, 0x88, 0x89, 0x8a, 0x15].map(state),
+        ['stopped', 'playing', 'paused', 'search-forward', 'search-back', 'standby', 'recording', 'guide', 'guide', 'guide', 'other']);
+});
+
+test('the buttons TASCAM\'s app sends', () => {
+    assert.deepEqual(B.BUTTON, { HOME: 0x08, PLAY: 0x09, REC: 0x0b, FF: 0x0e, REW: 0x0f, NEXT_MARK: 0x10, PREVIOUS_MARK: 0x11, MARK: 0x18 });
+});
+
+test('the start-up requests are the app\'s 13, in its order', () => {
+    const heads = ['20 42 00', '20 42 11', '20 42 31', 'f0 41 32', '20 42 20 10', '20 42 20 05', '20 42 21', '20 42 22',
+        '20 42 26', '20 42 20 13', '00 41 1e', '00 41 15', 'f0 41 00 02'];
+    const requests = B.startUpRequests();
+    assert.equal(requests.length, 13);
+    requests.forEach((request, i) => {
+        assert.equal(request.length, 14);
+        assert.equal(hex(request), ('44 52 ' + heads[i]).padEnd(41, ' ').replace(/ +$/, '') + ' 00'.repeat(14 - 2 - heads[i].split(' ').length));
+    });
 });
 
 test('a location has the same 7 bytes as an AudioMoth chime', () => {
@@ -134,23 +165,105 @@ test('bat replies are read, and a refused status request names its message numbe
     assert.equal(refused.number, B.BAT.STATUS);
 });
 
-test('bit 7 of the first six meter levels is given as overload, not as level', () => {
-    const header = bytes('44 52 f0 20 30 00 2d 2e 00 63 00 00 00 18');
-    const payload = Uint8Array.from({ length: 24 }, (_, i) => i === 1 ? 0x80 | 63 : i === 7 ? 99 : 10);
-    const parsed = B.parse(Uint8Array.from([...header, ...payload]));
-    assert.deepEqual(parsed.levels, [10, 63, 10, 10, 10, 10, 10, 99, 10, 10, 10, 10]);
-    assert.deepEqual(parsed.overload, [false, true, false, false, false, false]);
+// A link with what it wrote, for the flow control tests.
+function testLink(options) {
+    const fifo = [];
+    const credits = [];
+    const packets = [];
+    const x8 = B.link({
+        writeFifo: async (written) => { fifo.push(hex(written)); },
+        writeCredits: async (written) => { credits.push(hex(written)); }
+    }, { packet: (parsed) => packets.push(parsed.type) }, options);
+    return { x8, fifo, credits, packets };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('a link grants 0xFE first and sends nothing until the X8 gives credits', async () => {
+    const { x8, fifo, credits } = testLink();
+    await x8.open();
+    assert.deepEqual(credits, ['fe']);
+    const sent = x8.send(B.pressButton(B.BUTTON.REC));
+    await settle();
+    assert.deepEqual(fifo, []);
+    x8.credits([2]);
+    await sent;
+    assert.deepEqual(fifo, [hex(B.frame(B.pressButton(B.BUTTON.REC)))]);
 });
 
-test('a link frames what it sends, answers the keep-alive and reads split replies', async () => {
-    const written = [];
-    const packets = [];
-    const x8 = B.link(async (frame) => { written.push(hex(frame)); }, { packet: (parsed) => packets.push(parsed.type) });
+test('each write uses one credit, and a send with none left waits for the next credits', async () => {
+    const { x8, fifo } = testLink();
+    await x8.open();
+    x8.credits([2]);
+    const order = [];
+    const sends = [8, 9, 0x0b, 0x18].map((button) => x8.send(B.pressButton(button)).then(() => order.push(button)));
+    await settle();
+    assert.equal(fifo.length, 2);
+    x8.credits([1]);
+    await settle();
+    assert.equal(fifo.length, 3);
+    x8.credits([5]);
+    await Promise.all(sends);
+    assert.deepEqual(order, [8, 9, 0x0b, 0x18]);
+    assert.equal(fifo.length, 4);
+});
+
+test('several packets go in one write, for one credit: the 13 start-up requests are 221 bytes', async () => {
+    const { x8, fifo } = testLink();
+    await x8.open();
+    x8.credits([1]);
+    await x8.send(B.startUpRequests());
+    assert.equal(fifo.length, 1);
+    const written = bytes(fifo[0]);
+    assert.equal(written.length, 221);
+    const reader = new B.FrameReader();
+    assert.deepEqual(reader.push(written).map(hex), B.startUpRequests().map(hex));
+});
+
+test('a send fails when the link closes before a credit comes', async () => {
+    const { x8, fifo } = testLink();
+    await x8.open();
+    const sent = x8.send(B.pressButton(B.BUTTON.REC));
+    x8.close();
+    await assert.rejects(sent);
+    assert.deepEqual(fifo, []);
+});
+
+test('each FIFO notification uses one of the X8\'s credits, and 0x7F more are granted at 0x7F left', async () => {
+    const { x8, credits } = testLink();
+    await x8.open();
+    // 0xFE granted: the 127th notification leaves 0x7F, which brings the next grant.
+    for (let i = 0; i < 126; i += 1) x8.receive([1]);
+    await settle();
+    assert.deepEqual(credits, ['fe']);
+    x8.receive([1]);
+    await settle();
+    assert.deepEqual(credits, ['fe', '7f']);
+    // Back at 0xFE, so the next grant is again 127 notifications later.
+    for (let i = 0; i < 126; i += 1) x8.receive([1]);
+    await settle();
+    assert.equal(credits.length, 2);
+    x8.receive([1]);
+    await settle();
+    assert.equal(credits.length, 3);
+});
+
+test('without flow control a link writes at once and never writes credits', async () => {
+    const { x8, fifo, credits } = testLink({ credits: false });
+    await x8.open();
     await x8.send(B.pressButton(B.BUTTON.REC));
-    assert.equal(written[0], hex(B.frame(B.pressButton(B.BUTTON.REC))));
+    for (let i = 0; i < 300; i += 1) x8.receive([1]);
+    await settle();
+    assert.equal(fifo.length, 1);
+    assert.deepEqual(credits, []);
+});
+
+test('a link reads split replies and does not answer the keep-alive, as TASCAM\'s app does not', async () => {
+    const { x8, fifo, packets } = testLink();
+    await x8.open();
+    x8.credits([8]);
     const stream = [...B.frame(bytes('44 52 20 22 80 00 00 00 00 00 00 00 00 00')), ...B.frame(bytes('44 52 20 20 00 82 00 00 00 00 00 00 00 00 00 00 00 00'))];
     for (let i = 0; i < stream.length; i += 3) x8.receive(stream.slice(i, i + 3));
-    await x8.queued(() => {});
+    await settle();
     assert.deepEqual(packets, ['keep-alive', 'transport']);
-    assert.equal(written[1], hex(B.frame(B.keepAliveAnswer())));
+    assert.deepEqual(fifo, []);
 });

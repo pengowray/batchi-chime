@@ -4,14 +4,11 @@
    x8_bt.js for the packets. setup.js calls X8BluetoothTab.setUp once, with the location
    and headphones code that this tab shares with the Tascam X8 tab.
 
-   Nothing here has been tried against an AK-BT1. Not known until then:
-   - Whether the adapter wants the serial port service's flow control (credits). It is off;
-     add ?x8-credits to the page's address to turn it on for a test.
-   - Whether the X8 sends its state unasked after connecting, so the page asks for it.
-   - Which of the counter's two values is the take's elapsed time. The first is shown.
-   - The byte order of the file name's UTF-16 text (x8_bt.js assumes low byte first).
-   - What the 12 levels are (six inputs and six tracks, perhaps), and whether bit 7 of the
-     first six is overload.
+   Nothing here has been tried against an AK-BT1. The connection does what TASCAM's own
+   app does (x8_bt.js): flow control with credits, the app's 13 start-up requests in one
+   write, and no answer to the keep-alive. If the adapter turns out not to use flow control,
+   ?x8-no-credits in the page's address leaves it out.
+   Not known: whether the X8 is writing a take while its recording guide is open.
 
    ?fake-x8 in the address loads x8_bt_fake.js, a fake X8 for trying the tab in a browser. */
 (function () {
@@ -26,12 +23,17 @@
         connected: function (name) { return name ? 'Connected to ' + name : 'Connected'; },
         lost: 'Connection lost: press Connect to X8.',
         failed: function (message) { return 'Could not connect: ' + message + ' Try again.'; },
-        transport: { stopped: 'Stopped', standby: 'Standby', recording: 'Recording', playing: 'Playing', paused: 'Paused' },
+        transport: {
+            stopped: 'Stopped', standby: 'Standby', recording: 'Recording', playing: 'Playing', paused: 'Paused',
+            'search-forward': 'Searching forward', 'search-back': 'Searching back', guide: 'Recording guide'
+        },
         transportOther: function (code) { return 'State 0x' + code.toString(16).toUpperCase().padStart(2, '0'); },
         /* A value that the X8 has not sent. */
         none: '–',
         over: 'OVER',
-        levelRows: ['1 to 6', '7 to 12'],
+        levelRows: ['Inputs', 'Tracks'],
+        /* The X8 gives the battery in eighths of full. */
+        battery: function (level) { return level <= 8 ? level + ' of 8' : level === 9 ? 'USB power' : '\u2013'; },
         build: function (build) { return 'bat firmware B' + build; },
         batChecking: 'Checking the X8’s bat firmware…',
         batAbsent: 'Needs bat firmware B298 or later. This X8 has an older build, or TASCAM’s own firmware.',
@@ -182,6 +184,7 @@
             setText('bt-counter', TEXT.none);
             setText('bt-file', TEXT.none);
             setText('bt-remaining', TEXT.none);
+            setText('bt-battery', TEXT.none);
             setText('bt-button-status', '');
             element('bt-button-status').classList.remove('error');
             showLevels(null);
@@ -256,13 +259,15 @@
                 setText('bt-transport', TEXT.transport[parsed.state] || TEXT.transportOther(parsed.code));
                 element('bt-transport').dataset.state = parsed.state;
             } else if (parsed.type === 'counter') {
-                setText('bt-counter', durationText(parsed.seconds[0]));
+                setText('bt-counter', durationText(parsed.counter));
             } else if (parsed.type === 'remaining') {
                 setText('bt-remaining', remainingText(parsed.seconds));
             } else if (parsed.type === 'file-name') {
                 setText('bt-file', parsed.name || TEXT.none);
             } else if (parsed.type === 'meters') {
-                showLevels(parsed.levels, parsed.overload);
+                showLevels(parsed.inputs.concat(parsed.tracks), parsed.overload);
+            } else if (parsed.type === 'battery') {
+                setText('bt-battery', TEXT.battery(parsed.level));
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
                 batStatus = parsed;
@@ -310,7 +315,7 @@
                     packet: function (parsed) { if (mine === session) onPacket(parsed); },
                     /* This also follows a pressed Disconnect, which has moved the session on. */
                     disconnected: function () { if (mine === session) endLink('lost'); }
-                }, { credits: query.has('x8-credits') });
+                }, { credits: !query.has('x8-no-credits') });
             } catch (error) {
                 if (mine !== session) return;
                 /* Closing the browser's chooser without picking an X8 is not a failure. */
@@ -327,9 +332,9 @@
             linkState = 'connected';
             clearLive();
             show();
-            [B.getStatus(B.STATUS.TRANSPORT), B.getStatus(B.STATUS.COUNTER), B.getStatus(B.STATUS.REMAINING), B.getFileName()].forEach(function (bytes) {
-                send(bytes).catch(function () {});
-            });
+            /* The same first requests as TASCAM's app, in one write. They wait in the link
+               until the X8's adapter gives its first credits. */
+            send(B.startUpRequests()).catch(function () {});
             if (batBox.checked) checkBat(mine);
             /* Keeps the listening mode and the BAT DETECTOR note current. A command asks for
                the status itself while it waits for its result. */
