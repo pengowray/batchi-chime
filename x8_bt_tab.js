@@ -112,6 +112,10 @@
         let session = 0;
         /* unknown, present, absent (refused as unknown), silent (no answer) */
         let bat = 'unknown';
+        /* The box that shows the bat firmware's commands: kept for the next visit. */
+        const BAT_BOX_KEY = 'x8bt-bat-commands';
+        const batBox = element('bt-bat-on');
+        try { batBox.checked = localStorage.getItem(BAT_BOX_KEY) === '1'; } catch (error) { /* Private window. */ }
         let batStatus = null;
         let busy = false;
         let statusTimer = null;
@@ -198,10 +202,14 @@
             button.disabled = linkState === 'connecting';
             element('bt-live').hidden = !connected;
 
-            const present = bat === 'present';
+            /* The bat firmware's commands show only while their box is ticked. Without it
+               the tab is a remote for TASCAM's own firmware, and asks the X8 nothing about
+               bat firmware. */
+            const wanted = batBox.checked;
+            const present = wanted && bat === 'present';
             element('bt-bat').hidden = !present;
             setText('bt-build', present ? TEXT.build(batStatus.build) : '');
-            const note = bat === 'unknown' ? TEXT.batChecking : bat === 'absent' ? TEXT.batAbsent : bat === 'silent' ? TEXT.batSilent
+            const note = !wanted ? '' : bat === 'unknown' ? TEXT.batChecking : bat === 'absent' ? TEXT.batAbsent : bat === 'silent' ? TEXT.batSilent
                 : !batStatus.screenOpen ? TEXT.screenClosed : '';
             element('bt-bat-note').hidden = note === '';
             setText('bt-bat-note', note);
@@ -322,11 +330,11 @@
             [B.getStatus(B.STATUS.TRANSPORT), B.getStatus(B.STATUS.COUNTER), B.getStatus(B.STATUS.REMAINING), B.getFileName()].forEach(function (bytes) {
                 send(bytes).catch(function () {});
             });
-            checkBat(mine);
+            if (batBox.checked) checkBat(mine);
             /* Keeps the listening mode and the BAT DETECTOR note current. A command asks for
                the status itself while it waits for its result. */
             statusTimer = setInterval(function () {
-                if (busy || bat === 'absent') return;
+                if (busy || bat === 'absent' || !batBox.checked) return;
                 if (bat === 'present') send(B.batStatus()).catch(function () {});
                 else checkBat(mine);
             }, STATUS_EVERY_MS);
@@ -408,6 +416,15 @@
         }
 
         /* Start-up */
+
+        batBox.addEventListener('change', function () {
+            try { localStorage.setItem(BAT_BOX_KEY, batBox.checked ? '1' : '0'); } catch (error) { /* Private window. */ }
+            if (batBox.checked && linkState === 'connected' && bat !== 'present') {
+                bat = 'unknown';
+                checkBat(session);
+            }
+            show();
+        });
 
         element('bt-connect').addEventListener('click', function () {
             if (linkState === 'connected') disconnect();

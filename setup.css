@@ -278,5 +278,6 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* A heading with its current value at the right, such as the bat firmware's build. */
 h3.with-value { display: flex; justify-content: space-between; align-items: baseline; }
 h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.check.with-value span { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 /* The listening mode that the X8 reports: the same mark as a chosen option. */
 .command[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

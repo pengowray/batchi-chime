@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=12">
+<link rel="stylesheet" href="setup.css?v=13">
 </head>
 <body>
 <main>
@@ -130,7 +130,7 @@
         <h3 id="bt-levels-label">Levels</h3>
         <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
 
-        <h3 class="with-value">Bat commands <span id="bt-build"></span></h3>
+        <label class="check with-value"><input id="bt-bat-on" type="checkbox"> Bat firmware commands <span id="bt-build"></span></label>
         <p class="note" id="bt-bat-note" role="status" hidden></p>
         <div id="bt-bat" hidden>
           <button class="send" id="bt-clock" type="button">Set X8 clock</button>
@@ -160,7 +160,7 @@
           <li>Adapter: the AK-BT1 must be fitted to the X8, with the X8&rsquo;s Bluetooth turned on.</li>
           <li>Browser: Chrome or Edge on Android or a computer. Not iPhone.</li>
           <li>X8 buttons: REC, HOME, PLAY and MARK work with any X8 firmware.</li>
-          <li>Bat commands: need bat firmware B298 or later, and BAT DETECTOR open on the X8.</li>
+          <li>Bat firmware commands: tick the box on an X8 with bat firmware B298 or later, and open BAT DETECTOR on the X8.</li>
           <li>X8 code: not used over Bluetooth.</li>
         </ul>
       </details>
@@ -281,7 +281,7 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_bt.js?v=1"></script>
-<script src="x8_bt_tab.js?v=2"></script>
+<script src="x8_bt_tab.js?v=3"></script>
 <script src="setup.js?v=13"></script>
 </body>
 </html>
