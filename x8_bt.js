@@ -185,8 +185,16 @@
        own screen gives the first one, 1 if left out) and argument 2 the value. In its
        replies the X8 adds 0x40 to the number of a track that is stereo linked.
        `optionsBy` names another setting whose value picks the option list.
-       More can be added as rows. */
+       `range` is [lowest, highest] for a setting that is a number, with `unit` after it.
+       More can be added as rows.
+
+       Also left out: NOISE GATE and EQ (the app does not read them back either), the
+       metronome's START / STOP (the app's name for 0x0500 is another), its signature, bar
+       display and CLICK, PHANTOM voltage and CAMERA OUTPUT (which value is which rests on
+       the menu's order alone). */
     const OFF_ON = [[0, 'OFF'], [1, 'ON']];
+    const AUTO_REC_LEVELS = [[0, 'OFF'], [1, '-6 dB'], [2, '-12 dB'], [3, '-24 dB'], [4, '-48 dB']];
+    const MIC_TRIMS = [[0, '-3 dB'], [1, '-2 dB'], [2, '-1 dB'], [3, '0 dB'], [4, '+1 dB'], [5, '+2 dB'], [6, '+3 dB']];
     const SETTINGS = [
         { key: 'app', number: 0x0d04, name: 'App', readOnly: true, options: [
             [0, 'LAUNCHER'], [1, 'ASMR'], [2, 'MANUAL'], [3, 'MUSIC'], [4, 'VOICE'], [5, 'FIELD'], [6, 'PODCAST'],
@@ -202,6 +210,19 @@
             1: [[0, '128 kbps'], [1, '192 kbps'], [2, '256 kbps'], [3, '320 kbps']] } },
         /* Turning REC PAUSE off also turns AUTO REC and PRE REC off on the X8. */
         { key: 'recPause', number: 0x0f02, menu: 'REC SETTINGS', name: 'REC PAUSE', options: OFF_ON },
+        /* MANUAL's recording guide. While it is on, the bat firmware cannot start a take. */
+        { key: 'recGuide', number: 0x0f00, menu: 'REC SETTINGS', name: 'RECORDING GUIDE', options: OFF_ON },
+        /* Turning PRE REC or AUTO REC on also turns REC PAUSE on, on the X8. */
+        { key: 'preRec', number: 0x0102, menu: 'REC SETTINGS', name: 'PRE REC', options: OFF_ON },
+        { key: 'dualRec', number: 0x0104, menu: 'REC SETTINGS', name: 'DUAL REC', options: [[0, 'OFF'], [1, 'MP3'], [2, 'FLOAT']] },
+        { key: 'fileIncrement', number: 0x0200, menu: 'REC SETTINGS', name: 'TIME FILE INCREMENT',
+            options: [[0, 'OFF'], [1, '5 min'], [2, '10 min'], [3, '15 min'], [4, '30 min'], [5, '60 min']] },
+        { key: 'autoRec', number: 0x0201, menu: 'REC SETTINGS', name: 'AUTO REC', options: OFF_ON },
+        { key: 'autoRecStart', number: 0x020d, menu: 'REC SETTINGS', name: 'AUTO REC START LEVEL', options: AUTO_REC_LEVELS },
+        { key: 'autoRecEnd', number: 0x020e, menu: 'REC SETTINGS', name: 'AUTO REC END LEVEL', options: AUTO_REC_LEVELS },
+        { key: 'autoRecDelay', number: 0x020f, menu: 'REC SETTINGS', name: 'AUTO REC END DELAY',
+            options: [[0, '1 sec'], [1, '2 sec'], [2, '3 sec'], [3, '4 sec'], [4, '5 sec']] },
+        { key: 'autoRecMode', number: 0x020c, menu: 'REC SETTINGS', name: 'AUTO REC END MODE', options: [[0, 'SAME FILE'], [1, 'NEW FILE']] },
         { key: 'lowCut', number: 0x0a02, menu: 'INPUT SETTINGS', name: 'LOW CUT', per: 'track', count: 6, extra: [0],
             options: [[0, 'OFF'], [1, '40 Hz'], [2, '80 Hz'], [3, '120 Hz'], [4, '220 Hz']] },
         /* The manual calls this the INPUT GAIN switch, with GAIN LOW and GAIN HIGH. A track's
@@ -209,8 +230,36 @@
         { key: 'gainRange', number: 0x0ff2, menu: 'INPUT SETTINGS', name: 'INPUT GAIN', per: 'input', count: 6, options: [[0, 'LOW'], [1, 'HIGH']] },
         /* Inputs 3 to 6 only: argument 1 is 0 for input 3. */
         { key: 'micLine', number: 0x0ff1, menu: 'INPUT SETTINGS', name: 'INPUT', per: 'input', count: 4, first: 3, options: [[1, 'MIC'], [0, 'LINE']] },
-        { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON }
+        { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON },
+        { key: 'micTrimL', number: 0x0f12, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC L', options: MIC_TRIMS },
+        { key: 'micTrimR', number: 0x0f13, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC R', options: MIC_TRIMS },
+        /* The X8 changes MS DECODE only while it is stopped. */
+        { key: 'msDecode', number: 0x0106, menu: 'I/O SETTINGS', name: 'MS DECODE', options: [[0, 'OFF'], [1, 'TRACK 1-2'], [2, 'TRACK 3-4'], [3, 'TRACK 5-6']] },
+        { key: 'reverb', number: 0x0600, menu: 'I/O SETTINGS', name: 'REVERB', options: OFF_ON },
+        { key: 'reverbType', number: 0x0601, menu: 'I/O SETTINGS', name: 'REVERB TYPE',
+            options: [[0, 'LARGE HALL'], [1, 'SMALL HALL'], [2, 'ROOM'], [3, 'STUDIO'], [4, 'PLATE 1'], [5, 'PLATE 2']] },
+        { key: 'reverbSource', number: 0x0602, menu: 'I/O SETTINGS', name: 'REVERB SOURCE', options: [[0, 'TRACK 1-2'], [1, 'TRACK 3-4'], [2, 'TRACK 5-6'], [3, 'MIX']] },
+        { key: 'reverbLevel', number: 0x0603, menu: 'I/O SETTINGS', name: 'REVERB LEVEL', range: [0, 100] },
+        /* The X8's clock, in the X8's own local time: it has no time zone. It is not a
+           value in argument 1, so setDateTime and the 'date-time' packet handle it. */
+        { key: 'dateTime', number: 0x0700, menu: 'SYSTEM', name: 'DATE/TIME', special: 'dateTime' },
+        { key: 'metronomeTempo', number: 0x0502, menu: 'METRONOME', name: 'TEMPO', range: [20, 250] },
+        { key: 'metronomeBeat', number: 0x0501, menu: 'METRONOME', name: 'BEAT',
+            options: [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9']] },
+        { key: 'metronomeAccent', number: 0x0507, menu: 'METRONOME', name: 'ACCENT', options: OFF_ON },
+        { key: 'metronomeSound', number: 0x0503, menu: 'METRONOME', name: 'SOUND', options: [[0, 'CLICK'], [1, 'STICK'], [2, 'BELL']] },
+        { key: 'metronomeLevel', number: 0x0504, menu: 'METRONOME', name: 'LEVEL', range: [0, 100] }
     ];
+
+    /* Sets the X8's clock to `date`, in this device's local time. The bytes are the ones
+       TASCAM's app sends: the year, then month, day, hour, minute and second, and the day
+       once more in the last byte. The X8 changes its clock only while it is stopped.
+       getSetting(SETTING_DATE_TIME) asks for the clock. */
+    const SETTING_DATE_TIME = 0x0700;
+    function setDateTime(date) {
+        return packet(CLASS.SETTING, KIND.SET, u16(SETTING_DATE_TIME).concat(u16(date.getFullYear()),
+            [date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getDate()]));
+    }
 
     /* The packet that asks the X8 to change one of SETTINGS. `index` is the track or input
        from 0, for a setting with `per`. */
@@ -223,7 +272,7 @@
        a track or input that the setting does not have. */
     function readSetting(parsed) {
         const setting = SETTINGS.find(function (row) { return row.number === parsed.number; });
-        if (!setting) return null;
+        if (!setting || setting.special) return null;
         if (!setting.per) return { setting: setting, index: 0, value: parsed.values[0] & 0xff };
         const index = parsed.values[0] & 0x3f;
         return index < setting.count ? { setting: setting, index: index, value: parsed.values[1] & 0xff } : null;
@@ -341,6 +390,9 @@
             /* Six tracks' GAIN, or each one's maximum: 8 bytes, of which tracks 1 to 6 are used. */
             if (number === TRACK_GAINS || number === TRACK_GAIN_LIMITS) {
                 return { type: number === TRACK_GAINS ? 'track-gains' : 'track-gain-limits', values: Array.from(bytes.slice(6, 12)) };
+            }
+            if (number === SETTING_DATE_TIME) {
+                return { type: 'date-time', year: readU16(bytes, 6), month: bytes[8], day: bytes[9], hour: bytes[10], minute: bytes[11], second: bytes[12] };
             }
             if (number === BAT.STATUS) {
                 return {
@@ -621,6 +673,7 @@
         CLASS: CLASS, KIND: KIND, BUTTON: BUTTON, STATUS: STATUS, PAYLOAD: PAYLOAD, OUTPUT: OUTPUT, FLAG: FLAG,
         FIRST_GRANT: FIRST_GRANT, LATER_GRANT: LATER_GRANT, startUpRequests: startUpRequests,
         SETTINGS: SETTINGS, changeSetting: changeSetting, readSetting: readSetting,
+        SETTING_DATE_TIME: SETTING_DATE_TIME, setDateTime: setDateTime,
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT: BAT, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,

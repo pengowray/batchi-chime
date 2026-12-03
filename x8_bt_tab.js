@@ -45,7 +45,7 @@
            Why is not known here. */
         lockTime: 'X8 code not accepted. Connect again.',
         /* The tab's name for each of B.BUTTON that it has a button for. */
-        buttonName: function (key) { return key === 'HOME' ? 'STOP' : key; },
+        buttonName: function (key) { return { HOME: 'STOP', PREVIOUS_MARK: 'PREV mark', NEXT_MARK: 'NEXT mark' }[key] || key; },
         batChecking: 'Checking the X8’s bat firmware…',
         batAbsent: 'Needs bat firmware B298 or later. This X8 has an older build, or TASCAM’s own firmware.',
         batSilent: 'No answer from the X8 about its bat firmware. Asking again every 2 seconds.',
@@ -335,7 +335,7 @@
                 setText('bt-file', parsed.name || TEXT.none);
             } else if (parsed.type === 'meters') {
                 showLevels(parsed.inputs.concat(parsed.tracks), parsed.overload);
-            } else if (parsed.type === 'setting' || parsed.type === 'track-gains' || parsed.type === 'track-gain-limits'
+            } else if (parsed.type === 'setting' || parsed.type === 'date-time' || parsed.type === 'track-gains' || parsed.type === 'track-gain-limits'
                 || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number < B.BAT.STATUS)) {
                 settings.packet(parsed);
             } else if (parsed.type === 'battery') {

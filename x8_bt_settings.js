@@ -27,6 +27,18 @@
         decibels: function (steps) { return (steps / 2).toFixed(1) + ' dB'; },
         lower: function (row) { return row + ', GAIN 0.5 dB lower'; },
         higher: function (row) { return row + ', GAIN 0.5 dB higher'; },
+        /* The X8's clock beside this device's, when the X8 last sent it. */
+        clock: function (parts, difference) {
+            const pad = function (value) { return String(value).padStart(2, '0'); };
+            const text = parts.year + '-' + pad(parts.month) + '-' + pad(parts.day) + ' ' + pad(parts.hour) + ':' + pad(parts.minute) + ':' + pad(parts.second);
+            const size = Math.abs(difference);
+            if (size < 2) return text + ', same as this device';
+            const amount = size < 120 ? size + ' s' : size < 7200 ? Math.round(size / 60) + ' min' : size < 172800 ? Math.round(size / 3600) + ' h' : Math.round(size / 86400) + ' days';
+            return text + ', ' + amount + (difference < 0 ? ' behind this device' : ' ahead of this device');
+        },
+        setClock: 'Set from this device\u2019s clock',
+        /* PAN as the X8 shows it: L20 to C to R20. */
+        pan: function (value) { return value === 20 ? 'C' : value < 20 ? 'L' + (20 - value) : 'R' + (value - 20); },
         bitDepth: 'BIT DEPTH',
         bitRate: 'BIT RATE',
         refused: function (name, reason) {
@@ -73,6 +85,19 @@
         function nameOf(setting, index) {
             if (setting.key === 'bitDepth') return values['fileFormat:0'] === 1 ? TEXT.bitRate : TEXT.bitDepth;
             return setting.per ? rowName(setting, index) + ', ' + setting.name : setting.name;
+        }
+
+        /* A number setting's value as the X8 shows it. */
+        function valueText(setting, value) {
+            if (setting.format === 'pan') return TEXT.pan(value);
+            return String(value) + (setting.unit ? ' ' + setting.unit : '');
+        }
+
+        function noteFor(id, className) {
+            notes[id] = make('p', className || 'setting-note');
+            notes[id].setAttribute('role', 'status');
+            notes[id].hidden = true;
+            return notes[id];
         }
 
         function optionsOf(setting) {
@@ -186,6 +211,76 @@
             return select;
         }
 
+        /* A number: a slider at the X8's value, with the value beside it. Letting go asks
+           for the change, and the slider goes back to the X8's value until the X8 answers. */
+        function slider(setting, index) {
+            const id = idOf(setting, index);
+            const box = make('div', 'slider');
+            const input = make('input');
+            input.type = 'range';
+            input.min = String(setting.range[0]);
+            input.max = String(setting.range[1]);
+            input.setAttribute('aria-label', nameOf(setting, index));
+            const value = make('span', 'slider-value');
+            let dragging = false;
+            input.addEventListener('input', function () {
+                dragging = true;
+                value.textContent = valueText(setting, Number(input.value));
+                value.classList.add('asked');
+            });
+            input.addEventListener('change', function () {
+                dragging = false;
+                const wanted = Number(input.value);
+                if (wanted !== values[id]) ask(setting, index, wanted);
+                else redraw(id);
+            });
+            box.append(input, value);
+            draws[id] = function () {
+                const known = values[id] !== undefined;
+                input.disabled = !known;
+                if (dragging) return;
+                input.value = known ? String(values[id]) : String(setting.range[0]);
+                value.textContent = known ? valueText(setting, values[id]) : TEXT.none;
+                value.classList.remove('asked');
+                box.setAttribute('aria-busy', String(Boolean(waiting[id])));
+            };
+            return box;
+        }
+
+        /* A setting on a line of its own: its name, then a menu or a slider. */
+        function line(setting) {
+            const id = idOf(setting, 0);
+            const row = make('div', 'setting-line');
+            row.append(make('span', 'setting-name', setting.name), setting.range ? slider(setting, 0) : picker(setting, 0));
+            return [row, noteFor(id)];
+        }
+
+        /* The X8's clock: what the X8 last said it is, and a button that sets it from this
+           device. The X8 is asked each time the group is opened, and after a set. */
+        function dateTime(setting, group) {
+            const id = idOf(setting, 0);
+            const row = make('div', 'setting-line clock-line');
+            const value = make('span', 'clock-value');
+            const button = make('button', 'plain', TEXT.setClock);
+            button.type = 'button';
+            row.append(make('span', 'setting-name', setting.name), value);
+            const read = function () { send(B.getSetting(setting.number)).catch(function () {}); };
+            group.addEventListener('toggle', function () { if (group.open) read(); });
+            button.addEventListener('click', function () {
+                startWait(id, setting.name, {});
+                send(B.setDateTime(new Date())).then(read).catch(function () {
+                    if (waiting[id]) endWait(id, TEXT.notSent(setting.name));
+                });
+            });
+            draws[id] = function () {
+                const known = values[id];
+                const text = known ? TEXT.clock(known.parts, known.difference) : TEXT.none;
+                if (value.textContent !== text) value.textContent = text;
+                button.setAttribute('aria-busy', String(Boolean(waiting[id])));
+            };
+            return [row, button, noteFor(id)];
+        }
+
         /* The GAIN of one track: the X8's value between a lower and a higher button. */
         function gainControl(index) {
             const row = TEXT.track(index + 1);
@@ -252,12 +347,8 @@
                         grid.append(make('span'));
                         return;
                     }
-                    grid.append(picker(setting, index));
-                    const id = idOf(setting, index);
-                    notes[id] = make('p', 'setting-note wide');
-                    notes[id].setAttribute('role', 'status');
-                    notes[id].hidden = true;
-                    rowNotes.push(notes[id]);
+                    grid.append(setting.range ? slider(setting, index) : picker(setting, index));
+                    rowNotes.push(noteFor(idOf(setting, index), 'setting-note wide'));
                 });
                 rowNotes.forEach(function (rowNote) { grid.append(rowNote); });
             }
@@ -282,7 +373,10 @@
             group.append(make('summary', '', menu));
             const inMenu = B.SETTINGS.filter(function (setting) { return setting.menu === menu && !setting.readOnly; });
             inMenu.filter(function (setting) { return !setting.per; }).forEach(function (setting) {
-                group.append.apply(group, choice(setting));
+                /* Up to four options fit a row of buttons; more go in a menu. */
+                const long = setting.range || (Array.isArray(setting.options) && setting.options.length > 4);
+                const parts = setting.special === 'dateTime' ? dateTime(setting, group) : long ? line(setting) : choice(setting);
+                group.append.apply(group, parts);
             });
             ['track', 'input'].forEach(function (per) {
                 const settings = inMenu.filter(function (setting) { return setting.per === per; });
@@ -301,7 +395,16 @@
         }
 
         function packet(parsed) {
-            if (parsed.type === 'setting') {
+            if (parsed.type === 'date-time') {
+                /* The difference is taken as the packet arrives, so it stays true while the
+                   date and time shown grow old. */
+                const now = new Date();
+                const sent = new Date(parsed.year, parsed.month - 1, parsed.day, parsed.hour, parsed.minute, parsed.second);
+                const id = idOf(byKey('dateTime'), 0);
+                values[id] = { parts: parsed, difference: Math.round((sent.getTime() - now.getTime()) / 1000) };
+                if (waiting[id]) endWait(id, '');
+                else redraw(id);
+            } else if (parsed.type === 'setting') {
                 const found = B.readSetting(parsed);
                 if (!found) return;
                 const id = idOf(found.setting, found.index);

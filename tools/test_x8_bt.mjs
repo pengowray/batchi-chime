@@ -303,8 +303,13 @@ test('the settings table: every number once, and options as value and name', () 
     const numbers = B.SETTINGS.map((setting) => setting.number);
     assert.equal(new Set(numbers).size, numbers.length);
     assert.deepEqual(B.SETTINGS.map((setting) => setting.key),
-        ['app', 'sample', 'fileFormat', 'bitDepth', 'recPause', 'lowCut', 'gainRange', 'micLine', 'speaker']);
+        ['app', 'sample', 'fileFormat', 'bitDepth', 'recPause', 'recGuide', 'preRec', 'dualRec', 'fileIncrement', 'autoRec',
+            'autoRecStart', 'autoRecEnd', 'autoRecDelay', 'autoRecMode', 'lowCut', 'gainRange', 'micLine', 'speaker', 'micTrimL', 'micTrimR',
+            'msDecode', 'reverb', 'reverbType', 'reverbSource', 'reverbLevel', 'dateTime', 'metronomeTempo', 'metronomeBeat',
+            'metronomeAccent', 'metronomeSound', 'metronomeLevel']);
     for (const setting of B.SETTINGS) {
+        if (setting.range) assert.ok(setting.range[0] < setting.range[1] && setting.range[1] <= 255);
+        if (setting.range || setting.special) continue;
         const lists = Array.isArray(setting.options) ? [setting.options] : Object.values(setting.options);
         for (const list of lists) for (const [value, name] of list) {
             assert.equal(typeof value, 'number');
@@ -354,4 +359,27 @@ test('track gains: six bytes in one message, and the X8\'s gains and limits are 
 test('a refused setting names its number, for the control that asked', () => {
     const refused = B.parse(B.changeSetting(setting('sample'), 5).map((b, i) => i === 3 ? 0xa2 : b));
     assert.deepEqual([refused.type, refused.reason, refused.number], ['refused', 'not allowed now', 0x0101]);
+});
+
+test('the added settings use the numbers TASCAM\'s app uses, with the value in argument 1', () => {
+    const numbers = Object.fromEntries(B.SETTINGS.map((row) => [row.key, row.number]));
+    assert.deepEqual([numbers.recGuide, numbers.preRec, numbers.dualRec, numbers.fileIncrement, numbers.autoRec, numbers.autoRecMode,
+        numbers.autoRecStart, numbers.autoRecEnd, numbers.autoRecDelay], [0x0f00, 0x0102, 0x0104, 0x0200, 0x0201, 0x020c, 0x020d, 0x020e, 0x020f]);
+    assert.deepEqual([numbers.micTrimL, numbers.micTrimR, numbers.msDecode, numbers.reverb, numbers.reverbType, numbers.reverbSource, numbers.reverbLevel],
+        [0x0f12, 0x0f13, 0x0106, 0x0600, 0x0601, 0x0602, 0x0603]);
+    assert.deepEqual([numbers.metronomeTempo, numbers.metronomeBeat, numbers.metronomeSound, numbers.metronomeLevel, numbers.metronomeAccent],
+        [0x0502, 0x0501, 0x0503, 0x0504, 0x0507]);
+    assert.equal(hex(B.changeSetting(setting('metronomeTempo'), 250)), '44 52 30 41 05 02 00 fa 00 00 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('micTrimL'), 6)), '44 52 30 41 0f 12 00 06 00 00 00 00 00 00');
+    const found = B.readSetting(B.parse(bytes('44 52 30 20 05 02 00 78 00 00 00 00 00 00')));
+    assert.deepEqual([found.setting.key, found.value], ['metronomeTempo', 120]);
+});
+
+test('the date and time: the app\'s bytes to set it, and the X8\'s packet is read', () => {
+    // 3 December 2026, 10:23:45, in this computer's local time. The last byte is the day again, as the app sends it.
+    assert.equal(hex(B.setDateTime(new Date(2026, 11, 3, 10, 23, 45))), '44 52 30 41 07 00 07 ea 0c 03 0a 17 2d 03');
+    assert.equal(hex(B.getSetting(B.SETTING_DATE_TIME)), '44 52 30 42 07 00 00 00 00 00 00 00 00 00');
+    const parsed = B.parse(bytes('44 52 30 20 07 00 07 ea 0c 03 0a 17 2d 00'));
+    assert.deepEqual(parsed, { type: 'date-time', year: 2026, month: 12, day: 3, hour: 10, minute: 23, second: 45 });
+    assert.equal(B.readSetting({ type: 'setting', number: 0x0700, values: [2026, 0, 0, 0] }), null);
 });

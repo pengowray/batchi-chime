@@ -321,3 +321,22 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .gain { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; }
 .gain .command { min-height: 44px; padding: 0; font-size: 18px; }
 .gain-value { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The X8's less used buttons, under the main four: lower and lighter, so REC, STOP, PLAY
+   and MARK stay the ones a thumb finds. */
+.x8-buttons.minor { margin-top: 6px; }
+.x8-buttons.minor .command { min-height: 40px; font-weight: 400; }
+/* A setting on one line: its name, then a menu or a slider. */
+.setting-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; margin: 0 0 8px; }
+.setting-name { color: var(--muted); font-size: 13px; }
+/* A number setting: the slider, then the X8's value in a fixed width so the slider keeps
+   its length as the number changes. While the slider is dragged the number is the one that
+   would be asked for, in the accent colour. */
+.slider { display: grid; grid-template-columns: minmax(0, 1fr) 3.2em; gap: 6px; align-items: center; min-height: 44px; }
+.slider input { width: 100%; margin: 0; accent-color: var(--accent); }
+.slider-value { text-align: right; font-variant-numeric: tabular-nums; }
+.slider-value.asked { color: var(--accent); }
+/* The X8's clock takes the whole line under its name. */
+.clock-line { grid-template-columns: auto 1fr; }
+.clock-value { text-align: right; font-variant-numeric: tabular-nums; }
+.menu > .plain { margin: 0 0 12px; }

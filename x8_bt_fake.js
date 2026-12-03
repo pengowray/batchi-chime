@@ -60,8 +60,18 @@
         settings: {
             app: 2, sample: 1, fileFormat: 0, bitDepth: 1, bitRate: 3, recPause: 0, speaker: 0,
             lowCut: [0, 2, 0, 0, 0, 0], gainRange: [0, 0, 1, 1, 0, 0], micLine: [1, 1, 0, 1],
-            gains: [24, 24, 40, 41, 0, 0], limits: [72, 72, 70, 70, 70, 70]
+            gains: [24, 24, 40, 41, 0, 0], limits: [72, 72, 70, 70, 70, 70],
+            /* Plain settings by message number: RECORDING GUIDE, PRE REC, DUAL REC, TIME FILE
+               INCREMENT, AUTO REC and its four, MIC TRIM L and R, MS DECODE, REVERB and its
+               three, and the metronome's TEMPO, BEAT, SOUND, LEVEL and ACCENT. */
+            plain: {
+                0x0f00: 1, 0x0102: 0, 0x0104: 0, 0x0200: 0, 0x0201: 0, 0x020c: 0, 0x020d: 2, 0x020e: 4, 0x020f: 4,
+                0x0f12: 3, 0x0f13: 3, 0x0106: 0, 0x0600: 0, 0x0601: 0, 0x0602: 3, 0x0603: 70,
+                0x0502: 120, 0x0501: 4, 0x0503: 0, 0x0504: 50, 0x0507: 1
+            }
         },
+        /* How far the X8's clock is from this computer's, in milliseconds. */
+        clockOffsetMs: -5000,
         /* True: sets of TASCAM's settings get no answer, as while the X8's worker is busy. */
         dropSets: false,
         /* 0 to 8 eighths of full, 9 for USB power. */
@@ -367,6 +377,14 @@
         }
 
         function pressButton(number) {
+            /* FF and REW move the counter of a file that is playing. The mark buttons do
+               nothing here that the page could see. */
+            if (number === B.BUTTON.FF || number === B.BUTTON.REW) {
+                if (transport !== 0x11 && transport !== 0x12) return false;
+                seconds = Math.max(0, seconds + (number === B.BUTTON.FF ? 10 : -10));
+                sendCounter();
+                return true;
+            }
             if (number === B.BUTTON.REC) setTransport(transport === 0x81 ? 0x82 : transport === 0x82 ? 0x82 : 0x81);
             else if (number === B.BUTTON.HOME) setTransport(0x10);
             else if (number === B.BUTTON.PLAY) setTransport(transport === 0x11 ? 0x12 : 0x11);
@@ -457,15 +475,28 @@
             0x0d04: { key: 'app', max: 11 }, 0x0101: { key: 'sample', max: 5 }, 0x0f03: { key: 'fileFormat', max: 1 },
             0x0f01: { key: 'bitDepth' }, 0x0f02: { key: 'recPause', max: 1 }, 0x0f11: { key: 'speaker', max: 1 },
             0x0a02: { key: 'lowCut', per: 6, max: 4 }, 0x0ff2: { key: 'gainRange', per: 6, max: 1 }, 0x0ff1: { key: 'micLine', per: 4, max: 1 },
-            0x0b00: { key: 'gains' }
+            0x0b00: { key: 'gains' }, 0x0700: { key: 'clock' }
         };
+        /* The plain settings' limits: [lowest, highest]. */
+        const PLAIN_LIMITS = {
+            0x0f00: [0, 1], 0x0102: [0, 1], 0x0104: [0, 2], 0x0200: [0, 5], 0x0201: [0, 1], 0x020c: [0, 1], 0x020d: [0, 4], 0x020e: [0, 4],
+            0x020f: [0, 4], 0x0f12: [0, 6], 0x0f13: [0, 6], 0x0106: [0, 3], 0x0600: [0, 1], 0x0601: [0, 5], 0x0602: [0, 3], 0x0603: [0, 100],
+            0x0502: [20, 250], 0x0501: [1, 9], 0x0503: [0, 2], 0x0504: [0, 100], 0x0507: [0, 1]
+        };
+        Object.keys(PLAIN_LIMITS).forEach(function (number) { SETTING_NUMBERS[number] = { key: 'plain' }; });
 
         /* What the X8 sends for a setting: after a change, for a get, and for all of them. */
         function sendSetting(number, index) {
             const held = fake.settings;
             const row = SETTING_NUMBERS[number];
             const head = [number >> 8, number & 0xff];
-            if (row.key === 'gains') {
+            if (row.key === 'plain') {
+                toPage(from(B.CLASS.SETTING, head.concat([0, held.plain[number]])));
+            } else if (row.key === 'clock') {
+                const now = new Date(Date.now() + fake.clockOffsetMs);
+                toPage(from(B.CLASS.SETTING, head.concat([now.getFullYear() >> 8, now.getFullYear() & 0xff, now.getMonth() + 1, now.getDate(),
+                    now.getHours(), now.getMinutes(), now.getSeconds()])));
+            } else if (row.key === 'gains') {
                 toPage(from(B.CLASS.SETTING, [0x0b, 0x01].concat(held.limits, [0, 0])));
                 toPage(from(B.CLASS.SETTING, head.concat(held.gains, [0, 0])));
             } else if (row.key === 'bitDepth') {
@@ -483,8 +514,20 @@
         function changeSetting(bytes, number) {
             const held = fake.settings;
             const row = SETTING_NUMBERS[number];
-            if (row.key === 'sample' && transport !== 0x10) {
+            /* SAMPLE, MS DECODE and the clock change only while the X8 is stopped. */
+            if ((row.key === 'sample' || row.key === 'clock' || number === 0x0106) && transport !== 0x10) {
                 refuse(bytes, 0xa2);
+                return;
+            }
+            if (row.key === 'plain') {
+                held.plain[number] = Math.max(PLAIN_LIMITS[number][0], Math.min(PLAIN_LIMITS[number][1], bytes[7]));
+                sendSetting(number);
+                return;
+            }
+            if (row.key === 'clock') {
+                const sent = new Date((bytes[6] << 8) | bytes[7], bytes[8] - 1, bytes[9], bytes[10], bytes[11], bytes[12]);
+                fake.clockOffsetMs = sent.getTime() - Date.now();
+                sendSetting(number);
                 return;
             }
             if (row.key === 'gains') {
