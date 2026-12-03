@@ -36,6 +36,8 @@
             const amount = size < 120 ? size + ' s' : size < 7200 ? Math.round(size / 60) + ' min' : size < 172800 ? Math.round(size / 3600) + ' h' : Math.round(size / 86400) + ' days';
             return text + ', ' + amount + (difference < 0 ? ' behind this device' : ' ahead of this device');
         },
+        /* Under the MIXER group's name: the one fact about LEVEL's numbers that is known. */
+        mixerScale: 'LEVEL is 0 to 127. 97 is 0 dB.',
         setClock: 'Set from this device\u2019s clock',
         /* PAN as the X8 shows it: L20 to C to R20. */
         pan: function (value) { return value === 20 ? 'C' : value < 20 ? 'L' + (20 - value) : 'R' + (value - 20); },
@@ -372,6 +374,7 @@
             const group = make('details', 'menu');
             group.append(make('summary', '', menu));
             const inMenu = B.SETTINGS.filter(function (setting) { return setting.menu === menu && !setting.readOnly; });
+            if (menu === byKey('mixerLevel').menu) group.append(make('p', 'hint', TEXT.mixerScale));
             inMenu.filter(function (setting) { return !setting.per; }).forEach(function (setting) {
                 /* Up to four options fit a row of buttons; more go in a menu. */
                 const long = setting.range || (Array.isArray(setting.options) && setting.options.length > 4);

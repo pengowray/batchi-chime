@@ -304,7 +304,7 @@ test('the settings table: every number once, and options as value and name', () 
     assert.equal(new Set(numbers).size, numbers.length);
     assert.deepEqual(B.SETTINGS.map((setting) => setting.key),
         ['app', 'sample', 'fileFormat', 'bitDepth', 'recPause', 'recGuide', 'preRec', 'dualRec', 'fileIncrement', 'autoRec',
-            'autoRecStart', 'autoRecEnd', 'autoRecDelay', 'autoRecMode', 'lowCut', 'gainRange', 'micLine', 'speaker', 'micTrimL', 'micTrimR',
+            'autoRecStart', 'autoRecEnd', 'autoRecDelay', 'autoRecMode', 'lowCut', 'gainRange', 'micLine', 'mixerLevel', 'mixerPan', 'mixerMaster', 'speaker', 'micTrimL', 'micTrimR',
             'msDecode', 'reverb', 'reverbType', 'reverbSource', 'reverbLevel', 'dateTime', 'metronomeTempo', 'metronomeBeat',
             'metronomeAccent', 'metronomeSound', 'metronomeLevel']);
     for (const setting of B.SETTINGS) {
@@ -382,4 +382,18 @@ test('the date and time: the app\'s bytes to set it, and the X8\'s packet is rea
     const parsed = B.parse(bytes('44 52 30 20 07 00 07 ea 0c 03 0a 17 2d 00'));
     assert.deepEqual(parsed, { type: 'date-time', year: 2026, month: 12, day: 3, hour: 10, minute: 23, second: 45 });
     assert.equal(B.readSetting({ type: 'setting', number: 0x0700, values: [2026, 0, 0, 0] }), null);
+});
+
+test('the mixer: a track\'s level and pan with the track in argument 1, the master level alone', () => {
+    assert.equal(hex(B.changeSetting(setting('mixerLevel'), 97, 2)), '44 52 30 41 0c 03 00 02 00 61 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('mixerPan'), 40, 5)), '44 52 30 41 0c 02 00 05 00 28 00 00 00 00');
+    assert.equal(hex(B.changeSetting(setting('mixerMaster'), 127)), '44 52 30 41 0c 08 00 7f 00 00 00 00 00 00');
+    const read = (text) => {
+        const found = B.readSetting(B.parse(bytes(text)));
+        return found && [found.setting.key, found.index, found.value];
+    };
+    assert.deepEqual(read('44 52 30 20 0c 03 00 02 00 61 00 00 00 00'), ['mixerLevel', 2, 97]);
+    assert.deepEqual(read('44 52 30 20 0c 02 00 45 00 14 00 00 00 00'), ['mixerPan', 5, 20]);
+    assert.deepEqual(read('44 52 30 20 0c 08 00 61 00 00 00 00 00 00'), ['mixerMaster', 0, 97]);
+    assert.equal(read('44 52 30 20 0c 03 00 06 00 61 00 00 00 00'), null);
 });

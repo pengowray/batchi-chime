@@ -230,6 +230,12 @@
         { key: 'gainRange', number: 0x0ff2, menu: 'INPUT SETTINGS', name: 'INPUT GAIN', per: 'input', count: 6, options: [[0, 'LOW'], [1, 'HIGH']] },
         /* Inputs 3 to 6 only: argument 1 is 0 for input 3. */
         { key: 'micLine', number: 0x0ff1, menu: 'INPUT SETTINGS', name: 'INPUT', per: 'input', count: 4, first: 3, options: [[1, 'MIC'], [0, 'LINE']] },
+        /* The monitor levels of the MIXER screen. TASCAM's app reads all three from settings
+           packets in this layout, and takes 20 off PAN, so 20 is the centre. LEVEL 97 is
+           0 dB on the X8; the rest of its scale has not been read. */
+        { key: 'mixerLevel', number: 0x0c03, menu: 'MIXER', name: 'LEVEL', per: 'track', count: 6, range: [0, 127] },
+        { key: 'mixerPan', number: 0x0c02, menu: 'MIXER', name: 'PAN', per: 'track', count: 6, range: [0, 40], format: 'pan' },
+        { key: 'mixerMaster', number: 0x0c08, menu: 'MIXER', name: 'MASTER LEVEL', range: [0, 127] },
         { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON },
         { key: 'micTrimL', number: 0x0f12, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC L', options: MIC_TRIMS },
         { key: 'micTrimR', number: 0x0f13, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC R', options: MIC_TRIMS },
