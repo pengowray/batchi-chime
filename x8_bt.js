@@ -133,11 +133,81 @@
         return frames;
     };
 
+    /* Payload-class commands 0x50 to 0x57 start and finish an upload to the X8 and, it is
+       guessed, a firmware update. This page never sends them: packet() will not build one,
+       and a link will not send one that was built some other way. */
+    function forbidden(bytes) {
+        return bytes[0] === 0x44 && bytes[1] === 0x52 && bytes[2] === CLASS.PAYLOAD && bytes[4] >= 0x50 && bytes[4] <= 0x57;
+    }
+
     function packet(classByte, kind, rest) {
         const bytes = new Uint8Array(PACKET_LENGTH);
         bytes.set([0x44, 0x52, classByte, kind]);
         bytes.set(rest, 4);
+        if (forbidden(bytes)) throw new Error('Upload and firmware update packets are never sent.');
         return bytes;
+    }
+
+    /* The X8's file browser, with the packets TASCAM's app sends (its reload_browse,
+       browse_fileselect, browse_folderopen, browse_folderup and browse_filedelete). The X8
+       takes file commands only while it is stopped. A file or folder is named by the number
+       the X8 gave it in the list; a folder's number has bit 15 set. */
+    const FILE = { LIST: 0x10, REPLY: 0x12, INDEX: 0x15, OPEN_FOLDER: 0x20, SELECT: 0x21, DELETE: 0x40 };
+    const FOLDER = 0x8000;
+
+    /* Asks for the current file's index and the current folder's list, in the app's order. */
+    function reloadFiles() {
+        return [packet(CLASS.FILE, KIND.SET, [FILE.INDEX]), packet(CLASS.FILE, KIND.SET, [FILE.LIST])];
+    }
+
+    function fileCommand(command, number, more) {
+        return packet(CLASS.FILE, KIND.SET, [command, 0].concat(u16(number), more || []));
+    }
+
+    function openFolder(number) {
+        if ((number & FOLDER) === 0) throw new Error('Not a folder\'s number.');
+        return fileCommand(FILE.OPEN_FOLDER, number);
+    }
+
+    /* The app sends the folder bit alone to go up a folder. */
+    function folderUp() {
+        return fileCommand(FILE.OPEN_FOLDER, FOLDER);
+    }
+
+    /* Makes a file the current one, which PLAY then plays. */
+    function selectFile(number) {
+        if ((number & FOLDER) !== 0) throw new Error('Not a file\'s number.');
+        return fileCommand(FILE.SELECT, number);
+    }
+
+    /* Deletes one file. The 1 after the number is what the app sends for a file. The X8
+       refuses a protected file. */
+    function deleteFile(number) {
+        if ((number & FOLDER) !== 0) throw new Error('Not a file\'s number.');
+        return fileCommand(FILE.DELETE, number, [1, 0]);
+    }
+
+    /* The entries of one list packet, as TASCAM's app reads them. Each entry is 16 bytes,
+       then its name in UTF-16 with the low byte first, ended by a carriage return:
+       bytes 0 and 1 the number (bit 15 for a folder), byte 7 not 0 for a protected file,
+       bytes 14 and 15 the app that made the file (1 ASMR, 2 MANUAL, 3 MUSIC, 4 VOICE,
+       5 FIELD, 6 PODCAST, 9 POCKET STUDIO). The other bytes are not read here: what the
+       app does with bytes 8 to 13 (a size or a length) was not made out. */
+    function fileEntries(payload) {
+        const entries = [];
+        let at = 0;
+        while (at + 18 <= payload.length) {
+            let end = at + 16;
+            while (end + 1 < payload.length && !(payload[end] === 0x0d && payload[end + 1] === 0)) end += 2;
+            if (end + 1 >= payload.length) break;
+            const number = readU16(payload, at);
+            entries.push({
+                number: number, folder: (number & FOLDER) !== 0, protect: payload[at + 7] !== 0,
+                app: readU16(payload, at + 14), name: utf16(payload.slice(at + 16, end))
+            });
+            at = end + 2;
+        }
+        return entries;
     }
 
     function u16(value) {
@@ -441,6 +511,16 @@
             }
             if (command === STATUS.FLAGS) return { type: 'flag', flag: bytes[5], values: [bytes[6], bytes[7]] };
         }
+        if (classByte === CLASS.FILE) {
+            /* A long list comes in several packets: offset 5 is 0 in the first. */
+            if (command === FILE.LIST) {
+                return { type: 'file-list', first: bytes[5] === 0, entries: fileEntries(bytes.slice(PACKET_LENGTH, PACKET_LENGTH + readU16(bytes, 12))) };
+            }
+            /* The current file's number, or null when there is none. */
+            if (command === FILE.INDEX) return { type: 'file-index', number: readU16(bytes, 6) === 0xffff ? null : readU16(bytes, 6) };
+            if (command === FILE.SELECT) return { type: 'file-selected', number: readU16(bytes, 6) };
+            return { type: 'file-reply', command: command };
+        }
         if (classByte === CLASS.PAYLOAD) {
             const payload = bytes.slice(PACKET_LENGTH, PACKET_LENGTH + readU16(bytes, 12));
             if (command === PAYLOAD.METERS) {
@@ -536,6 +616,7 @@
         /* One packet, or a list of packets that go in one write and use one credit. */
         function send(packets) {
             const list = packets.length > 0 && typeof packets[0] === 'number' ? [packets] : Array.from(packets);
+            if (list.some(forbidden)) return Promise.reject(new Error('Upload and firmware update packets are never sent.'));
             const frames = list.map(frame);
             const bytes = new Uint8Array(frames.reduce(function (total, part) { return total + part.length; }, 0));
             let at = 0;
@@ -678,6 +759,8 @@
         SERVICE: SERVICE, FIFO: FIFO, CREDITS: CREDITS,
         CLASS: CLASS, KIND: KIND, BUTTON: BUTTON, STATUS: STATUS, PAYLOAD: PAYLOAD, OUTPUT: OUTPUT, FLAG: FLAG,
         FIRST_GRANT: FIRST_GRANT, LATER_GRANT: LATER_GRANT, startUpRequests: startUpRequests,
+        FILE: FILE, FOLDER: FOLDER, reloadFiles: reloadFiles, openFolder: openFolder, folderUp: folderUp,
+        selectFile: selectFile, deleteFile: deleteFile, fileEntries: fileEntries, forbidden: forbidden, packet: packet,
         SETTINGS: SETTINGS, changeSetting: changeSetting, readSetting: readSetting,
         SETTING_DATE_TIME: SETTING_DATE_TIME, setDateTime: setDateTime,
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,

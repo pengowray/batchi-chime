@@ -214,8 +214,12 @@
         /* TASCAM's own settings (x8_bt_settings.js). */
         const settings = window.X8BluetoothSettings.setUp(element('bt-settings'), send, function (name) { setText('bt-app', name); });
 
+        /* The files on the X8's card (x8_bt_files.js). */
+        const files = window.X8BluetoothFiles.setUp(element('bt-files'), send);
+
         function clearLive() {
             settings.reset();
+            files.reset();
             setText('bt-transport', TEXT.none);
             element('bt-transport').dataset.state = '';
             setText('bt-counter', TEXT.none);
@@ -338,6 +342,10 @@
             } else if (parsed.type === 'setting' || parsed.type === 'date-time' || parsed.type === 'track-gains' || parsed.type === 'track-gain-limits'
                 || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number < B.BAT.STATUS)) {
                 settings.packet(parsed);
+            } else if (parsed.type.indexOf('file-') === 0 && parsed.type !== 'file-name') {
+                files.packet(parsed);
+            } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.FILE) {
+                files.packet(parsed);
             } else if (parsed.type === 'battery') {
                 setText('bt-battery', TEXT.battery(parsed.level));
             } else if (parsed.type === 'bat-status') {

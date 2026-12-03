@@ -340,3 +340,38 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .clock-line { grid-template-columns: auto 1fr; }
 .clock-value { text-align: right; font-variant-numeric: tabular-nums; }
 .menu > .plain { margin: 0 0 12px; }
+
+/* BROWSE on the X8 Bluetooth tab: the files of the X8's current folder. A row is the name,
+   which opens a folder or makes a file the current one, then Delete for a file that is not
+   protected. The current file has the accent outline of a chosen option. */
+.file-bar { display: flex; gap: 8px; }
+.file-bar .plain { margin: 0 0 8px; }
+.file-list { margin: 0 0 16px; padding: 0; list-style: none; }
+.file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 6px; }
+.file-row .plain, .file-confirm .plain { margin: 0; }
+.file-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.file-name span { min-width: 0; overflow-wrap: anywhere; }
+.file-name small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.file-name[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.file-name:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.file-protect { color: var(--muted); font-size: 13px; }
+.file-empty { color: var(--muted); }
+/* The question before a file is deleted, under the file's row. Its Delete is the X8's red,
+   as the one press on this tab that cannot be taken back. */
+.file-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.file-confirm span { flex: 1 1 100%; font-weight: 600; overflow-wrap: anywhere; }
+.plain.danger { border-color: var(--rec); color: var(--rec); font-weight: 600; }

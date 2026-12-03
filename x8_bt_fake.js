@@ -53,6 +53,9 @@
         code: kind === 'locked' ? '493817' : null,
         /* Packets dropped because the connection was locked. */
         dropped: 0,
+        /* The file made current from the browser, and the names of deleted files. */
+        selectedFile: null,
+        deleted: [],
         /* The time in the last accepted unlock. A later unlock needs a later time. */
         lastUnlockTime: 0,
         /* TASCAM's own settings, as the X8 holds them: they stay over connections. `gains`
@@ -70,6 +73,16 @@
                 0x0f12: 3, 0x0f13: 3, 0x0106: 0, 0x0600: 0, 0x0601: 0, 0x0602: 3, 0x0603: 70,
                 0x0502: 120, 0x0501: 4, 0x0503: 0, 0x0504: 50, 0x0507: 1, 0x0c08: 97
             }
+        },
+        /* The card: folders hold files. A file is [name, protected, the app that made it].
+           Deleted files stay deleted until the page is loaded again. */
+        card: {
+            files: [['261203_0012.wav', false, 2], ['261203_0013.wav', true, 2], ['SAMPLE.mp3', false, 0]],
+            folders: [
+                ['MANUAL', { files: [['261201_0001.wav', false, 2], ['261201_0002.wav', false, 2], ['261201_0003.wav', false, 2],
+                    ['261202_0004.wav', false, 2], ['261202_0005 a long name for a take.wav', false, 2]], folders: [] }],
+                ['FIELD', { files: [], folders: [] }]
+            ]
         },
         /* False: the X8 says nothing about the MIXER's levels, in the all-settings reply or
            after a set, so the page has no values to show. */
@@ -230,6 +243,9 @@
         let resultCount = 0;
         let resultMode = 0;
         let unlocked = false;
+        /* The folders opened on this connection, outermost first, and the current file. */
+        let path = [];
+        let currentFile = null;
         const timers = [];
 
         /* The adapter gives the page 4 credits at a time, when the page has 1 or none. */
@@ -307,7 +323,7 @@
             toPage(from(B.CLASS.STATUS, [B.STATUS.REMAINING].concat(u32(remaining))));
         }
         function sendFileName() {
-            const name = '261203_' + String(take).padStart(4, '0') + '.wav';
+            const name = fake.selectedFile || '261203_' + String(take).padStart(4, '0') + '.wav';
             const payload = [];
             for (let i = 0; i < name.length; i += 1) payload.push(name.charCodeAt(i) & 0xff, name.charCodeAt(i) >> 8);
             toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.FILE_NAME, 0, 0, 0, 0, 0, 0, 0, 0, payload.length]), payload);
@@ -372,8 +388,8 @@
 
         function setTransport(next) {
             if (next === transport) return;
-            if (next === 0x82 && transport !== 0x81) { take += 1; seconds = 0; sendFileName(); }
-            if (next === 0x81) { take += 1; seconds = 0; sendFileName(); }
+            if (next === 0x82 && transport !== 0x81) { take += 1; seconds = 0; fake.selectedFile = null; sendFileName(); }
+            if (next === 0x81) { take += 1; seconds = 0; fake.selectedFile = null; sendFileName(); }
             if (next === 0x11 && transport === 0x10) seconds = 0;
             transport = next;
             sendTransport();
@@ -435,6 +451,8 @@
             } else if (classByte === B.CLASS.OUTPUT) {
                 if (bytes[4] === B.OUTPUT.ALL_STATUS) sendAllStatus();
                 else if (bytes[4] === B.OUTPUT.ALL_SETTINGS) Object.keys(SETTING_NUMBERS).forEach(function (number) { sendSetting(Number(number)); });
+            } else if (classByte === B.CLASS.FILE) {
+                fileCommand(bytes);
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.INFO) {
                 sendDeviceInformation();
             } else if (classByte === B.CLASS.STATUS && bytes[4] === B.STATUS.KEEP_ALIVE) {
@@ -469,6 +487,74 @@
                 if (packetKind === B.KIND.GET) sendSetting(number);
                 else if (!fake.dropSets) changeSetting(bytes, number);
             } else if (classByte === B.CLASS.SETTING) {
+                refuse(bytes, 0xa5);
+            }
+        }
+
+        /* The X8's file commands. All are refused unless the recorder is stopped. */
+        function folderNow() {
+            return path.reduce(function (folder, at) { return folder.folders[at][1]; }, fake.card);
+        }
+        function sendFileIndex() {
+            const number = currentFile === null ? 0xffff : currentFile;
+            toPage(from(B.CLASS.FILE, [B.FILE.INDEX, 0, number >> 8, number & 0xff]));
+        }
+        /* The list goes in packets of up to 3 entries, to show that a list can take several.
+           Folders are numbered from 1 with the folder bit, because the folder bit alone
+           means up a folder. How the X8 numbers them is not known. */
+        function sendFileList() {
+            const folder = folderNow();
+            const entries = folder.folders.map(function (item, i) { return [B.FOLDER | (i + 1), item[0], false, 0]; })
+                .concat(folder.files.map(function (item, i) { return [i, item[0], item[1], item[2]]; }));
+            for (let at = 0; at === 0 || at < entries.length; at += 3) {
+                const payload = [];
+                entries.slice(at, at + 3).forEach(function (item) {
+                    payload.push(item[0] >> 8, item[0] & 0xff, 0, 0, 0, 0, 0, item[2] ? 1 : 0, 0, 1, 0, 0, 0x30, 0x00, item[3] >> 8, item[3] & 0xff);
+                    for (let i = 0; i < item[1].length; i += 1) payload.push(item[1].charCodeAt(i) & 0xff, item[1].charCodeAt(i) >> 8);
+                    payload.push(0x0d, 0x00);
+                });
+                toPage(from(B.CLASS.FILE, [B.FILE.LIST, at === 0 ? 0 : 1, 0, 0, 0, entries.length, 0, 0, payload.length >> 8, payload.length & 0xff]), payload);
+            }
+        }
+        function fileCommand(bytes) {
+            if (transport !== 0x10) {
+                refuse(bytes, 0xa2);
+                return;
+            }
+            const command = bytes[4];
+            const number = (bytes[6] << 8) | bytes[7];
+            const folder = folderNow();
+            if (command === B.FILE.LIST) {
+                sendFileList();
+                sendFileIndex();
+            } else if (command === B.FILE.INDEX) {
+                sendFileIndex();
+            } else if (command === B.FILE.OPEN_FOLDER) {
+                if (number === B.FOLDER) {
+                    if (path.length === 0) { refuse(bytes, 0xa5); return; }
+                    path.pop();
+                } else if ((number & B.FOLDER) && folder.folders[(number & 0x7fff) - 1]) {
+                    path.push((number & 0x7fff) - 1);
+                } else {
+                    refuse(bytes, 0xa5);
+                    return;
+                }
+                currentFile = null;
+                toPage(from(B.CLASS.FILE, [B.FILE.REPLY]));
+            } else if (command === B.FILE.SELECT) {
+                if (!folder.files[number]) { refuse(bytes, 0xa5); return; }
+                currentFile = number;
+                fake.selectedFile = folder.files[number][0];
+                toPage(from(B.CLASS.FILE, [B.FILE.SELECT, 0, number >> 8, number & 0xff]));
+                sendFileIndex();
+                sendFileName();
+            } else if (command === B.FILE.DELETE) {
+                if (!folder.files[number] || bytes[8] !== 1) { refuse(bytes, 0xa5); return; }
+                if (folder.files[number][1]) { refuse(bytes, 0xa2); return; }
+                fake.deleted.push(folder.files[number][0]);
+                folder.files.splice(number, 1);
+                currentFile = null;
+            } else {
                 refuse(bytes, 0xa5);
             }
         }

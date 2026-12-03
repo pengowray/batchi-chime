@@ -397,3 +397,70 @@ test('the mixer: a track\'s level and pan with the track in argument 1, the mast
     assert.deepEqual(read('44 52 30 20 0c 08 00 61 00 00 00 00 00 00'), ['mixerMaster', 0, 97]);
     assert.equal(read('44 52 30 20 0c 03 00 06 00 61 00 00 00 00'), null);
 });
+
+test('upload and firmware update packets (payload class, 0x50 to 0x57) are never built or sent', async () => {
+    for (let command = 0x50; command <= 0x57; command += 1) {
+        assert.throws(() => B.packet(B.CLASS.PAYLOAD, B.KIND.SET, [command]), /never sent/);
+        const made = Uint8Array.from([0x44, 0x52, 0xf0, 0x41, command, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert.equal(B.forbidden(made), true);
+        const { x8, fifo } = testLink({ credits: false });
+        await assert.rejects(x8.send(made), /never sent/);
+        // Also when it is one of several packets in a write: nothing of the write goes.
+        await assert.rejects(x8.send([B.pressButton(B.BUTTON.REC), made]), /never sent/);
+        assert.deepEqual(fifo, []);
+    }
+    // The commands next to the range, and the same numbers in other classes, are not caught.
+    assert.equal(B.forbidden(B.packet(B.CLASS.PAYLOAD, B.KIND.SET, [0x4f])), false);
+    assert.equal(B.forbidden(B.packet(B.CLASS.PAYLOAD, B.KIND.SET, [0x58])), false);
+    assert.equal(B.forbidden(B.packet(B.CLASS.FILE, B.KIND.SET, [0x50])), false);
+    assert.equal(B.forbidden(B.getFileName()), false);
+});
+
+test('file browser requests are the app\'s packets', () => {
+    assert.deepEqual(B.reloadFiles().map(hex), ['44 52 40 41 15 00 00 00 00 00 00 00 00 00', '44 52 40 41 10 00 00 00 00 00 00 00 00 00']);
+    assert.equal(hex(B.selectFile(3)), '44 52 40 41 21 00 00 03 00 00 00 00 00 00');
+    assert.equal(hex(B.openFolder(0x8002)), '44 52 40 41 20 00 80 02 00 00 00 00 00 00');
+    assert.equal(hex(B.folderUp()), '44 52 40 41 20 00 80 00 00 00 00 00 00 00');
+    assert.equal(hex(B.deleteFile(0x0102)), '44 52 40 41 40 00 01 02 01 00 00 00 00 00');
+    assert.throws(() => B.selectFile(0x8001));
+    assert.throws(() => B.deleteFile(0x8001));
+    assert.throws(() => B.openFolder(1));
+});
+
+// One list entry as the X8 sends it.
+function entry(number, name, protect, app) {
+    const head = [number >> 8, number & 0xff, 0, 0, 0, 0, 0, protect ? 1 : 0, 0, 1, 0, 0, 0x12, 0x34, app >> 8, app & 0xff];
+    const text = [...name].flatMap((letter) => [letter.charCodeAt(0) & 0xff, letter.charCodeAt(0) >> 8]);
+    return [...head, ...text, 0x0d, 0x00];
+}
+
+test('a file list packet is read as the app reads it', () => {
+    const payload = [...entry(0x8000, 'MANUAL', false, 0), ...entry(0, '261203_0012.wav', false, 2), ...entry(1, 'b\u00e4t.wav', true, 5)];
+    const header = [0x44, 0x52, 0x40, 0x20, 0x10, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, payload.length >> 8, payload.length & 0xff];
+    assert.deepEqual(B.parse(Uint8Array.from([...header, ...payload])), {
+        type: 'file-list', first: true, entries: [
+            { number: 0x8000, folder: true, protect: false, app: 0, name: 'MANUAL' },
+            { number: 0, folder: false, protect: false, app: 2, name: '261203_0012.wav' },
+            { number: 1, folder: false, protect: true, app: 5, name: 'b\u00e4t.wav' }
+        ]
+    });
+    const later = Uint8Array.from([...header, ...payload]);
+    later[5] = 1;
+    assert.equal(B.parse(later).first, false);
+});
+
+test('a list with no entries, and one cut off inside a name, give what is whole', () => {
+    assert.deepEqual(B.fileEntries(Uint8Array.of()), []);
+    const whole = entry(0, 'A.wav', false, 0);
+    const cut = [...whole, ...entry(1, 'B.wav', false, 0).slice(0, 20)];
+    assert.deepEqual(B.fileEntries(Uint8Array.from(cut)).map((found) => found.name), ['A.wav']);
+});
+
+test('the other file replies: the current file, a selected file, and the rest', () => {
+    assert.deepEqual(B.parse(bytes('44 52 40 20 15 00 00 03 00 00 00 00 00 00')), { type: 'file-index', number: 3 });
+    assert.deepEqual(B.parse(bytes('44 52 40 20 15 00 ff ff 00 00 00 00 00 00')), { type: 'file-index', number: null });
+    assert.deepEqual(B.parse(bytes('44 52 40 20 21 00 00 02 00 00 00 00 00 00')), { type: 'file-selected', number: 2 });
+    assert.deepEqual(B.parse(bytes('44 52 40 20 12 00 00 00 00 00 00 00 00 00')), { type: 'file-reply', command: 0x12 });
+    const refused = B.parse(bytes('44 52 40 a2 10 00 00 00 00 00 00 00 00 00'));
+    assert.deepEqual([refused.type, refused.reason, refused.classByte], ['refused', 'not allowed now', B.CLASS.FILE]);
+});
