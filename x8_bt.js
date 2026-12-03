@@ -204,7 +204,9 @@
         { key: 'recPause', number: 0x0f02, menu: 'REC SETTINGS', name: 'REC PAUSE', options: OFF_ON },
         { key: 'lowCut', number: 0x0a02, menu: 'INPUT SETTINGS', name: 'LOW CUT', per: 'track', count: 6, extra: [0],
             options: [[0, 'OFF'], [1, '40 Hz'], [2, '80 Hz'], [3, '120 Hz'], [4, '220 Hz']] },
-        { key: 'gainRange', number: 0x0ff2, menu: 'INPUT SETTINGS', name: 'GAIN', per: 'input', count: 6, options: [[0, 'LOW'], [1, 'HIGH']] },
+        /* The manual calls this the INPUT GAIN switch, with GAIN LOW and GAIN HIGH. A track's
+           GAIN in dB is a different control (setTrackGains). */
+        { key: 'gainRange', number: 0x0ff2, menu: 'INPUT SETTINGS', name: 'INPUT GAIN', per: 'input', count: 6, options: [[0, 'LOW'], [1, 'HIGH']] },
         /* Inputs 3 to 6 only: argument 1 is 0 for input 3. */
         { key: 'micLine', number: 0x0ff1, menu: 'INPUT SETTINGS', name: 'INPUT', per: 'input', count: 4, first: 3, options: [[1, 'MIC'], [0, 'LINE']] },
         { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON }
