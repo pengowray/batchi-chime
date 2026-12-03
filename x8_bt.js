@@ -5,8 +5,10 @@
    Android app (Portacapture Control 2.0.0), whose behaviour the connection copies: flow
    control with credits, every write with response, no answer to the keep-alive, and the
    same first requests. Nothing here has been tried against an AK-BT1 yet.
-   docs/BLUETOOTH.md in the oversample-tascam-firmware repository describes the protocol
-   and what TASCAM's app does. tools/test_x8_bt.mjs tests the framing and the packets. */
+   docs/BLUETOOTH.md in the oversample-tascam-firmware repository describes the protocol.
+   The notes behind it are beside it in docs/bluetooth/: link.md, messages.md, settings.md
+   and app.md (what TASCAM's app does). tools/test_x8_bt.mjs tests the framing and the
+   packets. */
 (function (root) {
     /* u-blox serial port service: https://github.com/u-blox/sps */
     const SERVICE = '2456e1b9-26e2-8f83-e744-f34f01e9d701';
@@ -41,7 +43,11 @@
     /* Bat firmware B298 and later answers these three message numbers in the settings class.
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
-    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243 };
+    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245 };
+    /* What BAT DETECTOR took a detection to be. */
+    const BAT_KIND = { TONE: 0, BROADBAND: 1, TOO_LOW: 2, AUDIBLE: 3, SINGLE: 4, BAT_CALL: 5 };
+    /* The payload-class command of the bat firmware's waterfall. */
+    const WATERFALL = 0xb0;
     /* The X8's answers to an unlock. TIME_NOT_LATER: the unlock's time was not after the
        last accepted unlock's, so it is sent again with the time now. */
     const UNLOCK = { WRONG_CODE: 0, UNLOCKED: 1, TIME_NOT_LATER: 2, NO_CODE_NEEDED: 3 };
@@ -424,6 +430,12 @@
         return getSetting(BAT.STATUS);
     }
 
+    /* Asks the X8 to send each detection, the waterfall, both or neither. A connection
+       starts with both off, and the X8 sends neither while BAT DETECTOR is closed. */
+    function batStream(detections, waterfall) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.STREAM).concat([(detections ? 1 : 0) | (waterfall ? 2 : 0)]));
+    }
+
     /* With the X8's Phone code switch on, the X8 drops every packet of a connection until
        this one has been accepted. While it is locked the X8 reads only a status request or
        an unlock, and only as the first packet of a write. `digits` is the X8 code's 6
@@ -488,6 +500,22 @@
             if (number === BAT.LOCATION) return { type: 'bat-location' };
             /* One of UNLOCK. */
             if (number === BAT.UNLOCK) return { type: 'bat-unlock', result: bytes[6] };
+            if (number === BAT.STREAM) return { type: 'bat-stream', detections: (bytes[6] & 1) !== 0, waterfall: (bytes[6] & 2) !== 0 };
+            if (number === BAT.DETECTION) {
+                return {
+                    type: 'bat-detection',
+                    /* The peak, and the range the call covered. */
+                    peakHz: readU16(bytes, 6) * 100, lowKhz: bytes[8], highKhz: bytes[9],
+                    /* How far the peak rose above the floor. */
+                    decibels: bytes[10],
+                    /* One of BAT_KIND. */
+                    kind: bytes[11],
+                    /* The length in samples divided by 16. The packet does not say the
+                       sample rate, so milliseconds assume 192 kHz, the rate the bat
+                       firmware is used at: 12 of these for each millisecond. */
+                    lengthMs: readU16(bytes, 12) / 12
+                };
+            }
             return {
                 type: 'setting', number: readU16(bytes, 4),
                 values: [readU16(bytes, 6), readU16(bytes, 8), readU16(bytes, 10), readU16(bytes, 12)]
@@ -538,6 +566,17 @@
                 };
             }
             if (command === PAYLOAD.FILE_NAME) return { type: 'file-name', name: utf16(payload) };
+            if (command === WATERFALL) {
+                /* The bat firmware's waterfall. The header says how the columns are laid
+                   out, so nothing here is fixed: each column runs from the top row, at
+                   `topHz`, down to 0 Hz, with levels 0 (the background) to 254. `lastColumn`
+                   counts columns and wraps at 65536; a jump means columns were lost. */
+                const rows = bytes[8];
+                const count = rows > 0 ? Math.min(bytes[5], Math.floor(payload.length / rows)) : 0;
+                const columns = [];
+                for (let i = 0; i < count; i += 1) columns.push(payload.slice(i * rows, (i + 1) * rows));
+                return { type: 'waterfall', lastColumn: readU16(bytes, 6), rows: rows, columnMs: bytes[9], topHz: readU16(bytes, 10) * 100, columns: columns };
+            }
             return { type: 'payload', command: command, payload: payload };
         }
         return { type: 'other', bytes: bytes };
@@ -764,6 +803,7 @@
         SETTINGS: SETTINGS, changeSetting: changeSetting, readSetting: readSetting,
         SETTING_DATE_TIME: SETTING_DATE_TIME, setDateTime: setDateTime,
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
+        BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         BAT: BAT, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,

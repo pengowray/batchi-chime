@@ -464,3 +464,36 @@ test('the other file replies: the current file, a selected file, and the rest', 
     const refused = B.parse(bytes('44 52 40 a2 10 00 00 00 00 00 00 00 00 00'));
     assert.deepEqual([refused.type, refused.reason, refused.classByte], ['refused', 'not allowed now', B.CLASS.FILE]);
 });
+
+test('asking for detections and the waterfall, and the X8\'s echo', () => {
+    assert.equal(hex(B.batStream(true, false)), '44 52 30 41 42 44 01 00 00 00 00 00 00 00');
+    assert.equal(hex(B.batStream(false, true)), '44 52 30 41 42 44 02 00 00 00 00 00 00 00');
+    assert.equal(hex(B.batStream(true, true)), '44 52 30 41 42 44 03 00 00 00 00 00 00 00');
+    assert.equal(hex(B.batStream(false, false)), '44 52 30 41 42 44 00 00 00 00 00 00 00 00');
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 44 03 00 00 00 00 00 00 00')), { type: 'bat-stream', detections: true, waterfall: true });
+    assert.equal(B.parse(bytes('44 52 30 a5 42 44 03 00 00 00 00 00 00 00')).number, B.BAT.STREAM);
+});
+
+test('a detection: peak, range, level, kind, and length in ms at 192 kHz', () => {
+    // 45.2 kHz peak, 38 to 52 kHz, 24 dB, a bat call, 72 sixteenths of samples = 6 ms.
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 45 01 c4 26 34 18 05 00 48')),
+        { type: 'bat-detection', peakHz: 45200, lowKhz: 38, highKhz: 52, decibels: 24, kind: B.BAT_KIND.BAT_CALL, lengthMs: 6 });
+    assert.deepEqual(B.BAT_KIND, { TONE: 0, BROADBAND: 1, TOO_LOW: 2, AUDIBLE: 3, SINGLE: 4, BAT_CALL: 5 });
+});
+
+test('a waterfall packet is read from its header, not from fixed sizes', () => {
+    const packet = (columns, rows, last, ms, top, payload) => Uint8Array.from(
+        [0x44, 0x52, 0xf0, 0x20, 0xb0, columns, last >> 8, last & 0xff, rows, ms, top >> 8, top & 0xff, payload.length >> 8, payload.length & 0xff, ...payload]);
+    const levels = Array.from({ length: 212 }, (_, i) => i % 255);
+    const parsed = B.parse(packet(4, 53, 0x0102, 40, 960, levels));
+    assert.deepEqual([parsed.type, parsed.lastColumn, parsed.rows, parsed.columnMs, parsed.topHz, parsed.columns.length], ['waterfall', 0x0102, 53, 40, 96000, 4]);
+    assert.deepEqual(Array.from(parsed.columns[0]), levels.slice(0, 53));
+    assert.deepEqual(Array.from(parsed.columns[3]), levels.slice(159, 212));
+    // Another layout: 2 columns of 3 rows.
+    const small = B.parse(packet(2, 3, 7, 20, 1250, [1, 2, 3, 4, 5, 6]));
+    assert.deepEqual([small.rows, small.columnMs, small.topHz], [3, 20, 125000]);
+    assert.deepEqual(small.columns.map((column) => Array.from(column)), [[1, 2, 3], [4, 5, 6]]);
+    // A payload shorter than its header says gives the whole columns it has, and no rows gives none.
+    assert.equal(B.parse(packet(4, 53, 0, 40, 960, levels.slice(0, 110))).columns.length, 2);
+    assert.equal(B.parse(packet(4, 0, 0, 40, 960, [])).columns.length, 0);
+});

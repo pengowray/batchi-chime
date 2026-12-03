@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=20">
+<link rel="stylesheet" href="setup.css?v=21">
 </head>
 <body>
 <main>
@@ -168,7 +168,7 @@
         <label class="check with-value"><input id="bt-bat-on" type="checkbox"> Bat firmware commands <span id="bt-build"></span></label>
         <p class="note" id="bt-bat-note" role="status" hidden></p>
         <div id="bt-bat" hidden>
-          <!-- Bat detections and a spectrogram from the bat firmware will go here, above the commands. -->
+          <div id="bt-bats"></div>
           <button class="send" id="bt-clock" type="button">Set X8 clock</button>
           <div class="remote-buttons">
             <button class="command" id="bt-start" type="button">Start recording</button>
@@ -316,10 +316,11 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=1"></script>
-<script src="x8_bt.js?v=9"></script>
+<script src="x8_bt.js?v=10"></script>
 <script src="x8_bt_settings.js?v=3"></script>
 <script src="x8_bt_files.js?v=1"></script>
-<script src="x8_bt_tab.js?v=10"></script>
+<script src="x8_bt_bats.js?v=1"></script>
+<script src="x8_bt_tab.js?v=11"></script>
 <script src="setup.js?v=17"></script>
 </body>
 </html>

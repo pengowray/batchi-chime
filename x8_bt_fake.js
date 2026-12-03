@@ -53,6 +53,12 @@
         code: kind === 'locked' ? '493817' : null,
         /* Packets dropped because the connection was locked. */
         dropped: 0,
+        /* False: bat firmware that has the commands but not detections and the waterfall. */
+        hasStream: true,
+        /* What the page asked the X8 to send, each time: 1 detections, 2 the waterfall. */
+        streamAsked: [],
+        /* Columns of the waterfall to lose, once. */
+        dropColumns: 0,
         /* The file made current from the browser, and the names of deleted files. */
         selectedFile: null,
         deleted: [],
@@ -459,9 +465,15 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.UNLOCK) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.DETECTION) {
                 if (fake.firmware === 'silent') return;
-                if (fake.firmware === 'stock') { refuse(bytes, 0xa5); return; }
+                if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
+                if (number === B.BAT.STREAM) {
+                    streamBits = bytes[6] & 3;
+                    fake.streamAsked.push(streamBits);
+                    toPage(from(B.CLASS.SETTING, [0x42, 0x44, streamBits]));
+                    return;
+                }
                 if (number === B.BAT.STATUS) {
                     sendBatStatus();
                 } else if (number === B.BAT.UNLOCK) {
@@ -659,6 +671,56 @@
             }
         }, 1000));
         timers.push(setInterval(sendMeters, 200));
+
+        /* The bat firmware's detections and waterfall, made up: a quiet background with a
+           little noise and a steady faint tone, and every 2.4 s a downward sweep like a
+           bat call, followed by its detection. Every fourth detection is another kind.
+           Four 40 ms columns go in a packet, as the X8 sends them. The column number starts
+           just below 65536, so it wraps soon. FakeX8.dropColumns = 12 loses that many once. */
+        const ROWS = 53;
+        const TOP = 960;
+        let streamBits = 0;
+        let columnNumber = 65520;
+        let tick = 0;
+        let calls = 0;
+        function waterfallColumn() {
+            const column = new Array(ROWS).fill(0);
+            const rowOf = function (khz) { return Math.round((1 - khz * 10 / TOP) * (ROWS - 1)); };
+            for (let i = 0; i < 3; i += 1) column[Math.floor(Math.random() * ROWS)] = Math.floor(Math.random() * 30);
+            column[rowOf(22)] = 60;
+            const phase = tick % 60;
+            /* A sweep from 62 kHz down to 38 kHz over three columns. */
+            if (phase < 3) {
+                const khz = 62 - phase * 12;
+                for (let k = khz; k > khz - 12; k -= 2) column[rowOf(k)] = 254 - (khz - k) * 8;
+            }
+            if (phase === 3) sendDetection();
+            tick += 1;
+            return column;
+        }
+        function sendDetection() {
+            calls += 1;
+            if ((streamBits & 1) === 0) return;
+            const kinds = [5, 5, 5, 0, 5, 5, 5, 1, 5, 5, 5, 3];
+            const kind = kinds[calls % kinds.length];
+            const peak = kind === 5 ? 452 + (calls % 5) * 13 : kind === 0 ? 220 : kind === 3 ? 60 : 300;
+            const low = kind === 5 ? 38 : Math.round(peak / 10) - 1;
+            const high = kind === 5 ? 62 : Math.round(peak / 10) + 1;
+            const length = kind === 5 ? 72 : 400;
+            toPage(from(B.CLASS.SETTING, [0x42, 0x45, peak >> 8, peak & 0xff, low, high, 18 + (calls % 9), kind, length >> 8, length & 0xff]));
+        }
+        timers.push(setInterval(function () {
+            if (streamBits === 0 || !fake.screenOpen || locked()) return;
+            const payload = [];
+            for (let i = 0; i < 4; i += 1) payload.push.apply(payload, waterfallColumn());
+            if (fake.dropColumns > 0) {
+                columnNumber = (columnNumber + fake.dropColumns) & 0xffff;
+                fake.dropColumns = 0;
+            }
+            columnNumber = (columnNumber + 4) & 0xffff;
+            if ((streamBits & 2) === 0) return;
+            toPage(from(B.CLASS.PAYLOAD, [B.WATERFALL, 4, columnNumber >> 8, columnNumber & 0xff, ROWS, 40, TOP >> 8, TOP & 0xff, 0, payload.length]), payload);
+        }, 160));
         timers.push(setInterval(function () {
             toPage(Uint8Array.from([0x44, 0x52, B.CLASS.STATUS, B.KIND.KEEP_ALIVE, B.STATUS.KEEP_ALIVE, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
         }, 5000));

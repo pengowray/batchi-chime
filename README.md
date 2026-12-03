@@ -27,7 +27,7 @@ The page is published with GitHub Pages from `main`; `CNAME` gives it the addres
 
 `audiomothchime.js` and `audiomothchime_connector.js` are unmodified copies of Open Acoustic Devices' MIT-licensed library (`LICENSE-audiomoth.txt`).
 
-`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, `x8_bt_files.js` its BROWSE group, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
+`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, `x8_bt_files.js` its BROWSE group, `x8_bt_bats.js` its bat detections and waterfall, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
 
 The chirp encoder has not been tried on a real PippyG. To test it:
 
@@ -66,6 +66,12 @@ cargo run --release -p chime --example decode_wav -- FILE.wav
 The X8 settings section changes TASCAM's own settings, on any firmware: SAMPLE, FILE FORMAT, BIT DEPTH or BIT RATE and REC PAUSE (REC SETTINGS); each track's GAIN and LOW CUT, and each input's GAIN LOW or HIGH and MIC or LINE (INPUT SETTINGS); each track's monitor LEVEL and PAN, and the MASTER LEVEL (MIXER); SPEAKER, MIC TRIM, MS DECODE and REVERB (I/O SETTINGS); DATE/TIME, set from this device's clock (SYSTEM); TEMPO, BEAT, ACCENT, SOUND and LEVEL (METRONOME). REC SETTINGS also has RECORDING GUIDE, PRE REC, DUAL REC, TIME FILE INCREMENT and AUTO REC. The open app is shown with the recorder's state. A second row of X8 buttons has REW, FF, and the previous and next mark. The settings are rows of `X8Bluetooth.SETTINGS` in `x8_bt.js`, and `x8_bt_settings.js` draws the controls from that table. A setting is in the table only when the stock firmware and TASCAM's app agree on its message number and argument layout. Left out: phantom power and its voltage, INPUT SELECT, STEREO LINK, AUTO GAIN, LIMITER, NOISE GATE, EQ, the metronome's START / STOP, signature and CLICK, and the camera, mark, power, tuner and playback settings.
 
 A control shows the value the X8 last sent. A press asks the X8 for the change, and the control moves when the X8 answers. A refusal or no answer is said under the control, which keeps the X8's value.
+
+## Bat detections and the waterfall
+
+With `Bat firmware commands` ticked, two boxes ask bat firmware B298 for its detections (on to begin with) and its waterfall (off to begin with); the choice is kept in this browser (`x8_bt_bats.js`). The latest detection is shown large, with its range, length, level and age, above the four before it and counts since connecting. A bat call's block is filled for 5 seconds. The page makes no sound.
+
+The waterfall is a canvas, one of the X8's 40 ms columns to a CSS pixel, so a phone shows about the last 13 seconds, newest at the right. Rows, column time and top frequency come from each packet's header. Lost columns show as a gap. A ring marks each detection at its peak frequency, in the column that was newest when its packet arrived. The frequency under the pointer or finger is shown below the canvas. With the fake X8, `FakeX8.dropColumns = 40` loses columns once, and `FakeX8.hasStream = false` is bat firmware without these.
 
 ## BROWSE on the X8 Bluetooth tab
 

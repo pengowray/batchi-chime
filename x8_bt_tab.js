@@ -217,7 +217,14 @@
         /* The files on the X8's card (x8_bt_files.js). */
         const files = window.X8BluetoothFiles.setUp(element('bt-files'), send);
 
+        /* Bat detections and the waterfall (x8_bt_bats.js). `streamBits` is what the X8 was
+           last asked to send on this connection: 0 for neither, as a connection starts. */
+        const bats = window.X8BluetoothBats.setUp(element('bt-bats'), function () { askForStream(); });
+        let streamBits = 0;
+        let streamRefused = false;
+
         function clearLive() {
+            bats.reset();
             settings.reset();
             files.reset();
             setText('bt-transport', TEXT.none);
@@ -288,6 +295,20 @@
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
                 modeButton.setAttribute('aria-pressed', String(present && Number(modeButton.dataset.mode) === batStatus.mode));
             });
+            askForStream();
+        }
+
+        /* Tells the X8 what to send of detections and the waterfall, whenever that differs
+           from what it was last told on this connection: after connecting or unlocking,
+           when a box changes, and neither when Bat firmware commands is unticked. A new
+           connection starts with both off on the X8. */
+        function askForStream() {
+            if (linkState !== 'connected' || lock !== 'open' || bat !== 'present' || streamRefused) return;
+            const wanted = batBox.checked ? bats.wanted() : { detections: false, waterfall: false };
+            const bits = (wanted.detections ? 1 : 0) | (wanted.waterfall ? 2 : 0);
+            if (bits === streamBits) return;
+            streamBits = bits;
+            send(B.batStream(wanted.detections, wanted.waterfall)).catch(function () { streamBits = null; });
         }
 
         /* The selected X8's code as 6 digits, or null when it has no whole code. */
@@ -339,6 +360,12 @@
                 setText('bt-file', parsed.name || TEXT.none);
             } else if (parsed.type === 'meters') {
                 showLevels(parsed.inputs.concat(parsed.tracks), parsed.overload);
+            } else if (parsed.type === 'bat-detection' || parsed.type === 'waterfall') {
+                bats.packet(parsed);
+            } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number === B.BAT.STREAM) {
+                /* Bat firmware that has the commands but not these. */
+                streamRefused = true;
+                bats.refused();
             } else if (parsed.type === 'setting' || parsed.type === 'date-time' || parsed.type === 'track-gains' || parsed.type === 'track-gain-limits'
                 || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number < B.BAT.STATUS)) {
                 settings.packet(parsed);
@@ -371,6 +398,8 @@
             batStatus = null;
             lock = 'checking';
             triedCode = null;
+            streamBits = 0;
+            streamRefused = false;
             busy = false;
             clearInterval(statusTimer);
             waits.slice().forEach(function (wait) { wait.done(null); });
