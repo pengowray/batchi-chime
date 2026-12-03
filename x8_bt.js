@@ -436,9 +436,9 @@
         return packet(CLASS.SETTING, KIND.SET, u16(BAT.STREAM).concat([(detections ? 1 : 0) | (waterfall ? 2 : 0)]));
     }
 
-    /* With the X8's Phone code switch on, the X8 drops every packet of a connection until
+    /* With the X8's Remote code switch on, the X8 drops every packet of a connection until
        this one has been accepted. While it is locked the X8 reads only a status request or
-       an unlock, and only as the first packet of a write. `digits` is the X8 code's 6
+       an unlock, and only as the first packet of a write. `digits` is the Remote code's 6
        digits. The check is the one a coded command of the phone remote by sound has
        (X8Remote.codedId in x8_remote.js), made as for command 0xB with argument 7 over
        `unixTime` and `utcOffsetMinutes`. */

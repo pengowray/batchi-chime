@@ -6,7 +6,7 @@
      ?fake-x8              an X8 with bat firmware B298
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
-     ?fake-x8=locked       the Phone code switch is on, with the code 493817: each
+     ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
                            connection is locked until the page sends that code
      ?fake-x8=unsupported  as a browser with no Web Bluetooth
 
@@ -49,7 +49,7 @@
         log: [],
         /* Writes without response: there must be none. */
         writesWithoutResponse: 0,
-        /* The X8 code as 6 digits while the Phone code switch is on, or null. */
+        /* The Remote code as 6 digits while the Remote code switch is on, or null. */
         code: kind === 'locked' ? '493817' : null,
         /* Packets dropped because the connection was locked. */
         dropped: 0,

@@ -163,7 +163,7 @@ test('a connected Bluetooth device adds an X8 named after it when the selected o
     assert.equal(store.findByBluetoothId('aaa'), null);
 });
 
-test('the one X8 code kept before this list becomes the first X8', () => {
+test('the one Remote code kept before this list becomes the first X8', () => {
     const kept = storage();
     const store = D.open(kept, '493 817');
     assert.equal(store.migrated, true);

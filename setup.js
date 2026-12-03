@@ -37,20 +37,20 @@
         codeInUseDetailBluetooth: 'Sent once, when connecting.',
         codeShort: 'Needs 6 digits',
         codeWrong: 'Wrong code',
-        codeLabel: 'X8 code (optional)',
+        codeLabel: 'Remote code (optional)',
         /* On the X8 Bluetooth tab while the X8 waits for its code. */
-        codeLabelNeeded: 'X8 code',
+        codeLabelNeeded: 'Remote code',
         deviceAdd: 'Add an X8',
         deviceEdit: 'Edit',
         deviceDone: 'Done',
         /* What the page keeps for the selected X8, under its name. */
         deviceKept: function (hasCode, hasBluetooth) {
             const kept = [];
-            if (hasCode) kept.push('X8 code');
+            if (hasCode) kept.push('Remote code');
             if (hasBluetooth) kept.push('Bluetooth device');
             return 'Remembered: ' + (kept.length > 0 ? kept.join(', ') : 'name only');
         },
-        codeInvalid: "X8 code not valid: enter the 6 digits on the X8's Phone tab, or clear the field.",
+        codeInvalid: "Remote code not valid: enter the 6 digits on the X8's Phone tab, or clear the field.",
 
         remoteCancelled: function (name) { return name + ': cancelled.'; },
         notesRising: 'two rising notes',
@@ -456,7 +456,7 @@
         });
     }
 
-    /* `code` is the X8 code's 6 digits, or null to send the command without one. */
+    /* `code` is the Remote code's 6 digits, or null to send the command without one. */
     function playRemoteTone(thisRun, command, argument, location, code) {
         const name = thisRun.panel.name;
         thisRun.endTimer = setTimeout(function () { failRun(thisRun); }, REMOTE_TONE_MS + CHIME_END_TIMEOUT_MS);
@@ -560,7 +560,7 @@
         return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN;
     }
 
-    /* Returns the X8 code's 6 digits, or null when the field is blank. A code that is not
+    /* Returns the Remote code's 6 digits, or null when the field is blank. A code that is not
        6 digits stops the command, because sending it without a code would look the same
        on this page as sending it with one. */
     function readCode(panel) {
@@ -1032,7 +1032,7 @@
             element('panel-' + tab.dataset.tab).hidden = !selected;
             if (selected && moveFocus) tab.focus();
         });
-        /* The two X8 tabs have the same remembered X8s, X8 code field, Headphones while
+        /* The two X8 tabs have the same remembered X8s, Remote code field, Headphones while
            recording choice and location field. Each is one element, which moves to the
            selected tab's place for it. */
         document.querySelectorAll('[data-shared]').forEach(function (block) {
@@ -1041,7 +1041,7 @@
         });
         saved.tab = name;
         save();
-        /* The X8 code's line says when the code is sent, which differs between the two tabs. */
+        /* The Remote code's line says when the code is sent, which differs between the two tabs. */
         showCodeState();
         try {
             history.replaceState(null, '', '#' + name);
@@ -1109,7 +1109,7 @@
             save();
         });
     });
-    /* The X8s this browser remembers (x8_devices.js). The X8 code field shows the selected
+    /* The X8s this browser remembers (x8_devices.js). The Remote code field shows the selected
        X8's code, and typing in the field changes that X8's code. With no X8 remembered the
        field's text is kept by itself, as it was before the page had the list; a whole code
        in it becomes the first X8 when the field is left, not at each key, so that nothing
@@ -1242,7 +1242,7 @@
 
     showClock();
     const isPanel = function (name) { return tabs.some(function (tab) { return tab.dataset.tab === name; }); };
-    /* The X8's QR code holds #x8, or #x8-493817 while the X8's Phone code switch is on,
+    /* The X8's QR code holds #x8, or #x8-493817 while the X8's Remote code switch is on,
        where the digits are the X8's code; capitals too, in case a reader changes the case.
        The code goes to a remembered X8: the one that already has this code is selected; or
        the selected X8 takes it, if it has no code; or a new X8 is added with it. The code

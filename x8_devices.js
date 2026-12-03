@@ -1,7 +1,7 @@
 'use strict';
 
 /* The X8s this browser remembers, for the two X8 tabs. Each has a name the user gives, the
-   X8 code (the text of the X8 code field; it may be empty), and the Web Bluetooth id of the
+   Remote code (the text of the Remote code field; it may be empty), and the Web Bluetooth id of the
    device once it has been connected. One of them is selected. They are kept in
    localStorage under one key. A browser that refuses storage still gets a working list,
    which lasts until the page is closed. tools/test_x8_devices.mjs tests this file. */
@@ -43,7 +43,7 @@
     }
 
     /* Opens the list kept in `storage` (localStorage, or null for none). `legacyCode` is the
-       one X8 code that the page kept before it had this list: when nothing is stored yet and
+       one Remote code that the page kept before it had this list: when nothing is stored yet and
        it is a whole code, it becomes the first X8. */
     function open(storage, legacyCode) {
         let stored = null;
