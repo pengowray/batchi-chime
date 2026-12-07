@@ -16,9 +16,9 @@
         picture: 'The X8’s screen',
         needsCode: 'On the X8, turn on Remote code in SETTINGS, Phone tab.',
         reading: function (percent) { return 'Reading the screen: ' + percent + '%'; },
-        read: function (time) { return 'Read at ' + time; },
+        read: function (time) { return 'Picture read at ' + time; },
         testing: 'Locked until the CPU test ends.',
-        silent: 'The X8 stopped answering. Press Refresh to try again.',
+        silent: 'The X8 stopped answering.',
         touchFailed: 'Touch not sent. The connection to the X8 failed.'
     };
 
@@ -65,7 +65,8 @@
         const state = make('p', 'hint');
         state.setAttribute('role', 'status');
         bar.append(refresh, state);
-        body.append(make('p', 'hint', TEXT.hint), canvas, bar);
+        const hint = make('p', 'hint', TEXT.hint);
+        body.append(hint, canvas, bar);
         group.append(needsCode, body);
         container.append(group);
         const context = canvas.getContext('2d');
@@ -103,6 +104,7 @@
             const mine = reading;
             let at = 0;
             let tries = 0;
+            canvas.classList.remove('old');
             say(TEXT.reading(0));
             while (at < PIXELS) {
                 const before = at;
@@ -118,6 +120,7 @@
                 if (mine !== reading) return;
                 tries = at > before ? 0 : tries + 1;
                 if (tries === TRIES) {
+                    canvas.classList.add('old');
                     say(TEXT.silent, true);
                     return;
                 }
@@ -176,11 +179,13 @@
             if (isTesting && !testing) {
                 reading += 1;
                 clearTimeout(afterTouch);
+                canvas.classList.add('old');
                 say(TEXT.testing);
             }
             status = newStatus;
             testing = isTesting;
             canvas.classList.toggle('locked', testing);
+            hint.hidden = testing;
             container.hidden = status === null || status.build < B.PICTURE_BUILD;
             needsCode.hidden = status !== null && status.codeNeeded;
             body.hidden = !needsCode.hidden;
@@ -194,6 +199,7 @@
             down = null;
             clearTimeout(afterTouch);
             context.clearRect(0, 0, B.SCREEN.WIDTH, B.SCREEN.HEIGHT);
+            canvas.classList.remove('old');
             say('');
             show(null, false);
         }
