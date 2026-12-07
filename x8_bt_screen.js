@@ -5,7 +5,8 @@
    new picture is read after the lift. It needs bat firmware B305 or later with Remote code on,
    because a touch can do everything that a finger can.
 
-   x8_bt_tab.js calls X8BluetoothScreen.setUp once. Not used with a real X8 yet. */
+   x8_bt_tab.js calls X8BluetoothScreen.setUp once. Pictures and taps have been used with a real X8:
+   a picture takes 4 to 9 s. */
 (function () {
     const B = window.X8Bluetooth;
 

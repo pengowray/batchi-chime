@@ -71,7 +71,7 @@ A control shows the value the X8 last sent. A press asks the X8 for the change, 
 
 Bat firmware B303 and later also shows Bat settings: BAT DETECTOR's own settings, in the X8's pages (Sound, Detect, Record, Phone, Tests) and with its names. The listening mode's tuning is under the Listening mode buttons, and the X8 is retuned while the slider moves. Remote code is shown and can be changed only on the X8. The CPU test is at the end of Tests: the page starts it on the X8, shows its progress and reads its results, the same text as in `CPU_TEST.TXT`. While it runs the page asks the X8 for nothing else. All of this has been used with a real X8 with B304.
 
-Bat firmware B305 and later also shows X8 screen, a picture of the X8's screen. A tap or a drag on the picture touches the X8's screen. It needs the X8's Remote code switch on, and has not been used with a real X8 yet.
+Bat firmware B305 and later also shows X8 screen, a picture of the X8's screen. A tap or a drag on the picture touches the X8's screen. It needs the X8's Remote code switch on. A picture takes 4 to 9 s on a real X8.
 
 Two boxes ask bat firmware B298 for its detections (on to begin with) and its waterfall (off to begin with); the choice is kept in this browser (`x8_bt_bats.js`). The latest detection is shown large, with its range, length, level and age, above the four before it and counts since connecting. A bat call's block is filled for 5 seconds. The page makes no sound.
 
