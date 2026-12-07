@@ -417,7 +417,9 @@ test('upload and firmware update packets (payload class, 0x50 to 0x57) are never
 });
 
 test('file browser requests are the app\'s packets', () => {
-    assert.deepEqual(B.reloadFiles().map(hex), ['44 52 40 41 15 00 00 00 00 00 00 00 00 00', '44 52 40 41 10 00 00 00 00 00 00 00 00 00']);
+    assert.deepEqual(B.reloadFiles().map(hex), ['44 52 40 41 15 00 00 00 00 00 00 00 00 00', '44 52 40 41 10 00 00 00 00 00 00 00 00 00', '44 52 40 41 14 00 00 00 00 00 00 00 00 00']);
+    const name = [...'SOUND\\261207'].flatMap((letter, i) => [i < 2 ? 0 : letter.charCodeAt(0), 0]);
+    assert.deepEqual(B.parse(Uint8Array.from([0x44, 0x52, 0x40, 0x20, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, name.length, ...name])), { type: 'file-path', folders: ['SOUND', '261207'] });
     assert.equal(hex(B.selectFile(3)), '44 52 40 41 21 00 00 03 00 00 00 00 00 00');
     assert.equal(hex(B.openFolder(0x8002)), '44 52 40 41 20 00 80 02 00 00 00 00 00 00');
     assert.equal(hex(B.folderUp()), '44 52 40 41 20 00 80 00 00 00 00 00 00 00');

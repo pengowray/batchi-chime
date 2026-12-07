@@ -688,9 +688,16 @@
                 sendFileIndex();
             } else if (command === B.FILE.INDEX) {
                 sendFileIndex();
+            } else if (command === B.FILE.PATH) {
+                let at = fake.card;
+                const payload = ['SOUND'].concat(path.map(function (i) {
+                    const item = at.folders[i];
+                    at = item[1];
+                    return item[0];
+                })).join('\\').split('').flatMap(function (letter, i) { return [i < 2 ? 0 : letter.charCodeAt(0), 0]; });
+                toPage(from(B.CLASS.FILE, [B.FILE.PATH, 0, 0, 0, 0, 0, 0, 0, 0, payload.length]), payload);
             } else if (command === B.FILE.OPEN_FOLDER) {
                 if (number === B.FOLDER) {
-                    if (path.length === 0) { refuse(bytes, 0xa5); return; }
                     path.pop();
                 } else if ((number & B.FOLDER) && folder.folders[(number & 0x7fff) - 1]) {
                     path.push((number & 0x7fff) - 1);

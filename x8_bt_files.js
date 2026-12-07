@@ -9,8 +9,8 @@
    Not here, because the app's code for them was not read: a file's information, rename,
    protect, new folders, and deleting a folder or several files.
 
-   x8_bt_tab.js calls X8BluetoothFiles.setUp once. Listing and opening files have been
-   used on a real X8; deleting has not. */
+   x8_bt_tab.js calls X8BluetoothFiles.setUp once. Listing, opening and
+   deleting files have been used on a real X8. */
 (function () {
     const B = window.X8Bluetooth;
 
@@ -51,11 +51,9 @@
         let entries = null;
         /* The number of the X8's current file, or null. */
         let current = null;
-        /* The names of the folders opened from this page, innermost last. The folder the
-           X8 was in to begin with is not known. */
-        let trail = [];
-        /* What the next list will show: a folder to add to the trail, or one to drop. */
-        let move = null;
+        /* The X8's current folder and the ones above it, from the top one (SOUND), or empty
+           before the X8 has sent them. There is nothing above the top one over Bluetooth. */
+        let folders = [];
         /* The number of the file whose deletion is being asked about, or null. */
         let asking = null;
         let waitTimer = null;
@@ -85,7 +83,6 @@
             list.setAttribute('aria-busy', 'true');
             waitTimer = setTimeout(function () {
                 list.setAttribute('aria-busy', 'false');
-                move = null;
                 say(TEXT.silent);
             }, REPLY_WAIT_MS);
         }
@@ -113,8 +110,9 @@
         }
 
         function draw() {
-            place.textContent = trail.length > 0 ? TEXT.inFolder(trail.join(' / ')) : '';
-            place.hidden = trail.length === 0;
+            place.textContent = folders.length > 0 ? TEXT.inFolder(folders.join(' / ')) : '';
+            place.hidden = folders.length === 0;
+            up.disabled = folders.length === 1;
             list.replaceChildren();
             if (entries === null) return;
             if (entries.length === 0) {
@@ -130,12 +128,7 @@
                 if (kind) open.append(make('small', '', kind));
                 if (!entry.folder && entry.number === current) open.setAttribute('aria-current', 'true');
                 open.addEventListener('click', function () {
-                    if (entry.folder) {
-                        move = { open: entry.name };
-                        act(B.openFolder(entry.number));
-                    } else {
-                        act(B.selectFile(entry.number));
-                    }
+                    act(entry.folder ? B.openFolder(entry.number) : B.selectFile(entry.number));
                 });
                 row.append(open);
                 if (!entry.folder && entry.protect) {
@@ -175,14 +168,13 @@
                 list.setAttribute('aria-busy', 'false');
                 if (parsed.first) {
                     entries = parsed.entries;
-                    /* The list that follows an opened folder is that folder's. */
-                    if (move && move.open) trail.push(move.open);
-                    else if (move && move.up) trail.pop();
-                    move = null;
                     asking = null;
                 } else {
                     entries = (entries || []).concat(parsed.entries);
                 }
+                draw();
+            } else if (parsed.type === 'file-path') {
+                folders = parsed.folders;
                 draw();
             } else if (parsed.type === 'file-index' || parsed.type === 'file-selected') {
                 current = parsed.number;
@@ -190,7 +182,6 @@
             } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.FILE) {
                 clearTimeout(waitTimer);
                 list.setAttribute('aria-busy', 'false');
-                move = null;
                 say(TEXT.refused(parsed.reason));
             }
         }
@@ -199,18 +190,14 @@
             clearTimeout(waitTimer);
             entries = null;
             current = null;
-            trail = [];
-            move = null;
+            folders = [];
             asking = null;
             say('');
             list.setAttribute('aria-busy', 'false');
             draw();
         }
 
-        up.addEventListener('click', function () {
-            move = { up: true };
-            act(B.folderUp());
-        });
+        up.addEventListener('click', function () { act(B.folderUp()); });
         reload.addEventListener('click', load);
         /* The list is asked for when the group is opened, not on connecting. */
         group.addEventListener('toggle', function () { if (group.open) load(); });

@@ -187,12 +187,13 @@
        browse_fileselect, browse_folderopen, browse_folderup and browse_filedelete). The X8
        takes file commands only while it is stopped. A file or folder is named by the number
        the X8 gave it in the list; a folder's number has bit 15 set. */
-    const FILE = { LIST: 0x10, REPLY: 0x12, INDEX: 0x15, OPEN_FOLDER: 0x20, SELECT: 0x21, DELETE: 0x40 };
+    const FILE = { LIST: 0x10, REPLY: 0x12, PATH: 0x14, INDEX: 0x15, OPEN_FOLDER: 0x20, SELECT: 0x21, DELETE: 0x40 };
     const FOLDER = 0x8000;
 
-    /* Asks for the current file's index and the current folder's list, in the app's order. */
+    /* Asks for the current file's index and the current folder's list, in the app's order, and
+       then the folder's path. */
     function reloadFiles() {
-        return [packet(CLASS.FILE, KIND.SET, [FILE.INDEX]), packet(CLASS.FILE, KIND.SET, [FILE.LIST])];
+        return [packet(CLASS.FILE, KIND.SET, [FILE.INDEX]), packet(CLASS.FILE, KIND.SET, [FILE.LIST]), packet(CLASS.FILE, KIND.SET, [FILE.PATH])];
     }
 
     function fileCommand(command, number, more) {
@@ -204,7 +205,8 @@
         return fileCommand(FILE.OPEN_FOLDER, number);
     }
 
-    /* The app sends the folder bit alone to go up a folder. */
+    /* The app sends the folder bit alone to go up a folder. The X8 stays where it is in the
+       top folder, which is SOUND and not the top of the card. */
     function folderUp() {
         return fileCommand(FILE.OPEN_FOLDER, FOLDER);
     }
@@ -664,6 +666,14 @@
             /* A long list comes in several packets: offset 5 is 0 in the first. */
             if (command === FILE.LIST) {
                 return { type: 'file-list', first: bytes[5] === 0, entries: fileEntries(bytes.slice(PACKET_LENGTH, PACKET_LENGTH + readU16(bytes, 12))) };
+            }
+            /* The current folder and the ones above it, from the top one: ['SOUND', '261207'].
+               The X8 sends zeros for the first two letters of SOUND, or of MTR, which is the top
+               folder with the recorder in multitrack mode. */
+            if (command === FILE.PATH) {
+                const folders = utf16(bytes.slice(PACKET_LENGTH + 4, PACKET_LENGTH + readU16(bytes, 12))).split('\\');
+                folders[0] = folders[0] === 'R' ? 'MTR' : 'SOUND';
+                return { type: 'file-path', folders: folders };
             }
             /* The current file's number, or null when there is none. */
             if (command === FILE.INDEX) return { type: 'file-index', number: readU16(bytes, 6) === 0xffff ? null : readU16(bytes, 6) };
