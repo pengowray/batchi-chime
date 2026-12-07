@@ -44,6 +44,8 @@
         needsAdvertisement: false,
         /* True: remembered devices neither connect nor advertise. */
         outOfRange: false,
+        /* False: the browser has no Bluetooth adapter. */
+        hasAdapter: true,
         /* What the page asked of the browser, in order: 'chooser', 'getDevices',
            'watchAdvertisements', 'connect fake-x8-a'. */
         log: [],
@@ -183,7 +185,7 @@
                 fake.log.push('connect ' + id);
                 return new Promise(function (resolve, reject) {
                     setTimeout(function () {
-                        if (fake.connectError === 'NetworkError' || fake.outOfRange || (fake.needsAdvertisement && !advertised)) {
+                        if (fake.connectError === 'NetworkError' || fake.outOfRange || !fake.hasAdapter || (fake.needsAdvertisement && !advertised)) {
                             reject(failure('NetworkError', 'GATT Server is disconnected.'));
                             return;
                         }
@@ -198,7 +200,7 @@
         device.watchAdvertisements = function () {
             fake.log.push('watchAdvertisements');
             setTimeout(function () {
-                if (fake.outOfRange) return;
+                if (fake.outOfRange || !fake.hasAdapter) return;
                 advertised = true;
                 device.dispatchEvent(new Event('advertisementreceived'));
             }, 300);
@@ -210,8 +212,10 @@
     const devices = [fakeDevice('fake-x8-a'), fakeDevice('fake-x8-b')];
 
     const bluetooth = {
+        getAvailability: function () { return Promise.resolve(fake.hasAdapter); },
         requestDevice: function () {
             fake.log.push('chooser');
+            if (!fake.hasAdapter) return Promise.reject(failure('NotFoundError', 'Bluetooth adapter not available.'));
             if (fake.connectError === 'NotFoundError') return Promise.reject(failure('NotFoundError', 'User cancelled the requestDevice() chooser.'));
             const device = devices[fake.chooserPick];
             permit(device.id);

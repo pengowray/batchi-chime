@@ -23,6 +23,7 @@
         connected: function (name) { return name ? 'Connected to ' + name : 'Connected'; },
         lost: 'Connection lost: press Connect to X8.',
         notReached: 'X8 not found. Press Connect to X8 again to pick it from the browser\u2019s list.',
+        noBluetooth: 'This device\u2019s Bluetooth is off or missing. Turn it on, or check that its USB adapter is plugged in.',
         failed: function (message) { return 'Could not connect: ' + message + ' Try again.'; },
         transport: {
             stopped: 'Stopped', standby: 'Standby', recording: 'Recording', playing: 'Playing', paused: 'Paused',
@@ -148,7 +149,7 @@
 
         /* One connection's state. `link` is null when not connected. */
         let link = null;
-        let linkState = 'none'; /* none, connecting, connected, lost, failed, unreached */
+        let linkState = 'none'; /* none, connecting, connected, lost, failed, unreached, no-bluetooth */
         let failure = '';
         /* Goes up at each connect and disconnect, so that a wait which began on an earlier
            connection can tell and stop. */
@@ -295,8 +296,9 @@
             const state = element('bt-link');
             const target = devices.selected();
             state.textContent = connected ? TEXT.connected(target && target.bluetoothId === connectedId ? target.name : link.name) : linkState === 'connecting' ? TEXT.connecting
-                : linkState === 'lost' ? TEXT.lost : linkState === 'unreached' ? TEXT.notReached : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
-            state.classList.toggle('error', linkState === 'lost' || linkState === 'failed' || linkState === 'unreached');
+                : linkState === 'lost' ? TEXT.lost : linkState === 'unreached' ? TEXT.notReached
+                : linkState === 'no-bluetooth' ? TEXT.noBluetooth : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
+            state.classList.toggle('error', ['lost', 'failed', 'unreached', 'no-bluetooth'].includes(linkState));
             const button = element('bt-connect');
             button.textContent = connected ? TEXT.disconnect : TEXT.connect;
             button.classList.toggle('primary', !connected);
@@ -572,13 +574,16 @@
                     disconnected: function () { if (mine === session) endLink('lost'); }
                 }, { credits: !query.has('x8-no-credits'), deviceId: deviceId });
             } catch (error) {
-                chooserNext = deviceId !== null;
+                /* Without an adapter, each try fails as if the X8 were away. */
+                const available = await B.available();
+                chooserNext = deviceId !== null && available;
                 if (mine !== session) return;
                 /* Closing the browser's chooser without picking an X8 is not a failure. */
                 failure = error && error.message ? error.message.replace(/\.$/, '') + '.' : 'reason unknown.';
                 /* A remembered X8 did not answer, and by then the press was too long ago for the
                    browser to open its chooser. The next press opens it at once. */
-                linkState = error && error.name === 'NotFoundError' ? 'none'
+                linkState = !available ? 'no-bluetooth'
+                    : error && error.name === 'NotFoundError' ? 'none'
                     : deviceId !== null && error && error.name === 'SecurityError' ? 'unreached' : 'failed';
                 show();
                 return;

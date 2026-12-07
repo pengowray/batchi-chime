@@ -876,6 +876,12 @@
         cobsEncode: cobsEncode, cobsDecode: cobsDecode, frame: frame, FrameReader: FrameReader,
         pressButton: pressButton, getStatus: getStatus, setSetting: setSetting, getSetting: getSetting,
         getFileName: getFileName, parse: parse, connect: connect,
-        supported: function () { return Boolean(root.navigator && root.navigator.bluetooth); }
+        supported: function () { return Boolean(root.navigator && root.navigator.bluetooth); },
+        /* Whether the browser has a Bluetooth adapter to use. True when it does not say. */
+        available: async function () {
+            const bluetooth = root.navigator && root.navigator.bluetooth;
+            if (!bluetooth || !bluetooth.getAvailability) return true;
+            return bluetooth.getAvailability().catch(function () { return true; });
+        }
     };
 }(typeof window === 'undefined' ? globalThis : window));
