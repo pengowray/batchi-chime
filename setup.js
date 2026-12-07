@@ -40,6 +40,7 @@
         codeLabel: 'Remote code (optional)',
         /* On the X8 Bluetooth tab while the X8 waits for its code. */
         codeLabelNeeded: 'Remote code',
+        codeEmptyDetail: 'Shown on the X8 in SETTINGS, Phone tab.',
         deviceAdd: 'Add an X8',
         deviceEdit: 'Edit',
         deviceDone: 'Done',
@@ -578,18 +579,19 @@
         const digits = window.X8Remote.codeDigits(text);
         /* The X8 Bluetooth tab marks the row while the connected X8 waits for its code
            (data-needed), and with the code that the X8 refused (data-refused). The code is
-           then not optional, an empty field needs its digits, and the refused code is wrong. */
+           then not optional, an empty field says where the code is, and the refused code is wrong. */
         const row = element('x8-code-row');
         const needed = row.dataset.needed === 'true';
         const state = needed && digits !== null && digits === row.dataset.refused ? 'wrong'
-            : text === '' && !needed ? 'unused' : digits === null ? 'short' : 'in-use';
+            : text === '' ? (needed ? 'empty' : 'unused') : digits === null ? 'short' : 'in-use';
         element('x8-code-label').textContent = needed ? TEXT.codeLabelNeeded : TEXT.codeLabel;
         element('x8-code-row').dataset.state = state;
         element('x8-code-row').querySelector('svg').toggleAttribute('hidden', state !== 'in-use');
-        element('x8-code-state-name').textContent = state === 'unused' ? TEXT.codeUnused : state === 'short' ? TEXT.codeShort
+        element('x8-code-state-name').textContent = state === 'unused' ? TEXT.codeUnused : state === 'empty' ? '' : state === 'short' ? TEXT.codeShort
             : state === 'wrong' ? TEXT.codeWrong : TEXT.codeInUse;
         const inUseDetail = saved.tab === 'x8bt' ? TEXT.codeInUseDetailBluetooth : TEXT.codeInUseDetail;
-        element('x8-code-state-detail').textContent = state === 'in-use' ? inUseDetail : state === 'unused' ? TEXT.codeUnusedDetail : '';
+        element('x8-code-state-detail').textContent = state === 'in-use' ? inUseDetail : state === 'unused' ? TEXT.codeUnusedDetail
+            : state === 'empty' ? TEXT.codeEmptyDetail : '';
     }
 
     /* Above the command buttons while a code is in use. The digits show only in the open

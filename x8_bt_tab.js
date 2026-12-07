@@ -41,7 +41,7 @@
         codeInUse: 'Remote code in use',
         lockChecking: 'Checking whether the X8 needs its code\u2026',
         lockSending: 'Sending the remote code\u2026',
-        lockNeedsCode: 'Enter this X8\u2019s remote code. It is on the X8\u2019s SETTINGS, Phone tab.',
+        lockNeedsCode: 'This X8 needs its remote code.',
         lockWrong: 'Remote code wrong: enter the 6 digits on the X8\u2019s SETTINGS, Phone tab.',
         lockSilent: 'No answer from the X8 to the remote code. Disconnect, then connect again.',
         /* The X8 answered twice that the unlock's time was not later than the last one's.
@@ -345,10 +345,15 @@
             const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
             element('bt-bat-note').hidden = note === '';
             setText('bt-bat-note', note);
-            section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) { command.disabled = busy; });
+            /* The X8 runs the bat commands only while BAT DETECTOR is open. The buttons that
+               open it stay on. */
+            const closed = present && !batStatus.screenOpen;
+            section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) {
+                command.disabled = busy || (closed && command.dataset.screen === undefined);
+            });
             /* The listening mode the X8 reports is marked on its own button. */
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
-                modeButton.setAttribute('aria-pressed', String(present && Number(modeButton.dataset.mode) === batStatus.mode));
+                modeButton.setAttribute('aria-pressed', String(present && !closed && Number(modeButton.dataset.mode) === batStatus.mode));
             });
             askForStream();
         }
