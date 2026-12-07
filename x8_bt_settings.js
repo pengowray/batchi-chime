@@ -240,9 +240,14 @@
             input.max = String(setting.range[1]);
             input.setAttribute('aria-label', nameOf(setting, index));
             const resets = setting.reset !== undefined;
+            /* The number is in a span of its own beside the button's reset arrow. */
             const value = make(resets ? 'button' : 'span', 'slider-value');
+            const number = resets ? make('span') : value;
             if (resets) {
                 value.type = 'button';
+                value.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
+                value.append(number);
+                box.classList.add('resets');
                 const mark = make('datalist');
                 mark.id = 'bt-reset-' + setting.key + '-' + index;
                 mark.append(new Option('', String(setting.reset)));
@@ -261,7 +266,7 @@
             let dragging = false;
             input.addEventListener('input', function () {
                 dragging = true;
-                value.textContent = valueText(setting, Number(input.value));
+                number.textContent = valueText(setting, Number(input.value));
                 value.classList.add('asked');
             });
             input.addEventListener('change', function () {
@@ -276,14 +281,14 @@
                 input.disabled = !known;
                 if (dragging) return;
                 input.value = known ? String(values[id]) : String(setting.range[0]);
-                value.textContent = known ? valueText(setting, values[id]) : TEXT.none;
+                number.textContent = known ? valueText(setting, values[id]) : TEXT.none;
                 if (resets) {
                     const wanted = resetValue(setting, index);
                     value.disabled = !known || wanted === values[id];
                     const hint = known && wanted !== values[id] ? TEXT.reset(valueText(setting, wanted)) : '';
                     value.title = hint;
                     input.title = hint === '' ? '' : TEXT.resetSlider(valueText(setting, wanted));
-                    value.setAttribute('aria-label', nameOf(setting, index) + ' ' + value.textContent + (hint === '' ? '' : '. ' + hint));
+                    value.setAttribute('aria-label', nameOf(setting, index) + ' ' + number.textContent + (hint === '' ? '' : '. ' + hint));
                 }
                 value.classList.remove('asked');
                 box.setAttribute('aria-busy', String(Boolean(waiting[id])));

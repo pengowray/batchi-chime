@@ -348,8 +348,12 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .slider input { width: 100%; margin: 0; accent-color: var(--accent); }
 .slider-value { text-align: right; font-variant-numeric: tabular-nums; }
 /* Where a press on the value sets 0 dB, the centre or the default, the value is a button, and
-   has an outline while it is at any other value. */
-button.slider-value { min-height: 32px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+   has an outline and a reset arrow while it is at any other value. The arrow keeps its space
+   when hidden, so the slider keeps its length. */
+.slider.resets { grid-template-columns: minmax(0, 1fr) 3.6em; }
+button.slider-value svg { flex: none; color: var(--accent); }
+button.slider-value:disabled svg { visibility: hidden; }
+button.slider-value { display: flex; align-items: center; justify-content: space-between; gap: 2px; min-height: 32px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 button.slider-value:disabled { border-color: transparent; cursor: default; }
 button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .slider-value.asked { color: var(--accent); }
