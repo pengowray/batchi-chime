@@ -22,6 +22,7 @@
         connecting: 'Connecting…',
         connected: function (name) { return name ? 'Connected to ' + name : 'Connected'; },
         lost: 'Connection lost: press Connect to X8.',
+        notReached: 'X8 not found. Press Connect to X8 again to pick it from the browser\u2019s list.',
         failed: function (message) { return 'Could not connect: ' + message + ' Try again.'; },
         transport: {
             stopped: 'Stopped', standby: 'Standby', recording: 'Recording', playing: 'Playing', paused: 'Paused',
@@ -51,11 +52,12 @@
         batDetector: 'BAT DETECTOR',
         batPlayback: 'BAT PLAYBACK',
         /* A pop-up on the X8's screen. The X8 sends only a kind and a number, such as
-           ERROR 33. The words here are the ones its screen showed. */
+           ERROR 33. The words of the errors and the caution are the ones its screen showed;
+           CONFIRM 1 is its question about phantom power. */
         popup: function (text) {
             const words = {
                 'ERROR 7': 'non supported', 'ERROR 33': 'no master track', 'CAUTION 12': 'No Armed Track',
-                'CONFIRM 1': 'turn on phantom power?'
+                'CONFIRM 1': 'phantom power question'
             }[text];
             const question = text.indexOf('CONFIRM') === 0;
             return 'Message on the X8\u2019s screen: ' + (words ? words + ' (' + text + ')' : text) + (question ? '. Answer it on the X8.' : '');
@@ -146,7 +148,7 @@
 
         /* One connection's state. `link` is null when not connected. */
         let link = null;
-        let linkState = 'none'; /* none, connecting, connected, lost, failed */
+        let linkState = 'none'; /* none, connecting, connected, lost, failed, unreached */
         let failure = '';
         /* Goes up at each connect and disconnect, so that a wait which began on an earlier
            connection can tell and stop. */
@@ -293,8 +295,8 @@
             const state = element('bt-link');
             const target = devices.selected();
             state.textContent = connected ? TEXT.connected(target && target.bluetoothId === connectedId ? target.name : link.name) : linkState === 'connecting' ? TEXT.connecting
-                : linkState === 'lost' ? TEXT.lost : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
-            state.classList.toggle('error', linkState === 'lost' || linkState === 'failed');
+                : linkState === 'lost' ? TEXT.lost : linkState === 'unreached' ? TEXT.notReached : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
+            state.classList.toggle('error', linkState === 'lost' || linkState === 'failed' || linkState === 'unreached');
             const button = element('bt-connect');
             button.textContent = connected ? TEXT.disconnect : TEXT.connect;
             button.classList.toggle('primary', !connected);
@@ -569,7 +571,10 @@
                 if (mine !== session) return;
                 /* Closing the browser's chooser without picking an X8 is not a failure. */
                 failure = error && error.message ? error.message.replace(/\.$/, '') + '.' : 'reason unknown.';
-                linkState = error && error.name === 'NotFoundError' ? 'none' : 'failed';
+                /* A remembered X8 did not answer, and by then the press was too long ago for the
+                   browser to open its chooser. The next press opens it at once. */
+                linkState = error && error.name === 'NotFoundError' ? 'none'
+                    : deviceId !== null && error && error.name === 'SecurityError' ? 'unreached' : 'failed';
                 show();
                 return;
             }

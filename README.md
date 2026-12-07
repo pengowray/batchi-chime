@@ -81,7 +81,7 @@ The BROWSE group lists the X8's current folder, opens a folder, goes up a folder
 
 ## Remembered X8s
 
-Both X8 tabs share a list of remembered X8s, kept in this browser (`x8_devices.js`). Each has a name, its Remote code, and the Web Bluetooth device id once it has been connected. The list's row appears at the top of both tabs once an X8 is remembered: a menu to switch or add, and Edit for the name and `Forget this X8`. The first X8 is remembered when a whole Remote code is typed or scanned, or when a Bluetooth connection is made. The Remote code field shows and changes the selected X8's code.
+Both X8 tabs share a list of remembered X8s, kept in this browser (`x8_devices.js`). Each has a name, its Remote code, and the Web Bluetooth device's id and name once it has been connected. The list's row is at the top of both tabs: a menu to switch or add, and Edit, which opens the name, the Remote code, the Bluetooth device and `Forget this X8`. The first X8 is remembered when `Add an X8` is pressed (Tascam X8 tab), a code is scanned, or a Bluetooth connection is made.
 
 A scanned link with a code (`#x8-493817`) selects the remembered X8 that has that code; or gives the code to the selected X8, if it has none; or adds a new X8 with it.
 
