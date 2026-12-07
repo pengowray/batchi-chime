@@ -535,3 +535,44 @@ test('a write that the browser refuses as already in progress is tried again, an
     await assert.rejects(link.send(B.batStatus()), /disconnected/);
     assert.equal(written.length, 1);
 });
+
+test('a remembered X8 that refuses the first connection is tried once more, without the chooser', async () => {
+    const characteristic = () => Object.assign(new EventTarget(), {
+        startNotifications: async () => {}, writeValueWithResponse: async () => {}
+    });
+    const setUp = (refusals, watchAdvertisements) => {
+        const asked = [];
+        const server = { getPrimaryService: async () => ({ getCharacteristic: async () => characteristic() }) };
+        const device = Object.assign(new EventTarget(), {
+            id: 'known', name: 'X8', watchAdvertisements,
+            gatt: {
+                connect: async () => {
+                    asked.push('connect');
+                    if (asked.filter((what) => what === 'connect').length <= refusals) throw new Error('Connection attempt failed.');
+                    return server;
+                },
+                disconnect: () => { asked.push('disconnect'); }
+            }
+        });
+        const bluetooth = {
+            getDevices: async () => [device],
+            requestDevice: async () => { asked.push('chooser'); throw new Error('closed'); }
+        };
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth } });
+        return asked;
+    };
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    try {
+        for (const watch of [undefined, async () => { throw new Error('not supported'); }]) {
+            let asked = setUp(1, watch);
+            const x8 = await B.connect({}, { deviceId: 'known' });
+            assert.equal(x8.chosen, false);
+            assert.deepEqual(asked, ['connect', 'connect']);
+            asked = setUp(2, watch);
+            await assert.rejects(B.connect({}, { deviceId: 'known' }), /closed/);
+            assert.deepEqual(asked, ['connect', 'connect', 'chooser']);
+        }
+    } finally {
+        if (before) Object.defineProperty(globalThis, 'navigator', before); else delete globalThis.navigator;
+    }
+});
