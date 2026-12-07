@@ -487,8 +487,8 @@
         });
     }
 
-    /* Start recording's argument: 0 leaves the X8's Mute while recording switch as it is,
-       1 turns it on and 2 turns it off. */
+    /* Start recording's argument: 0 uses the X8's Mute while recording switch, 1 mutes the
+       headphones for this take and 2 plays them. B273 to B305 change the switch instead. */
     function muteChoice() {
         return Number(document.querySelector('input[name="x8-mute"]:checked').value);
     }
