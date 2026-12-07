@@ -2,7 +2,7 @@
 
 /* The X8s this browser remembers, for the two X8 tabs. Each has a name the user gives, the
    Remote code (the text of the Remote code field; it may be empty), and the Web Bluetooth id of the
-   device once it has been connected. One of them is selected. They are kept in
+   device once it has been connected, with the name the device gave. One of them is selected. They are kept in
    localStorage under one key. A browser that refuses storage still gets a working list,
    which lasts until the page is closed. tools/test_x8_devices.mjs tests this file. */
 (function (root) {
@@ -33,7 +33,8 @@
                 id: device.id,
                 name: device.name.trim().slice(0, NAME_LENGTH),
                 code: typeof device.code === 'string' ? device.code : '',
-                bluetoothId: typeof device.bluetoothId === 'string' && device.bluetoothId !== '' ? device.bluetoothId : null
+                bluetoothId: typeof device.bluetoothId === 'string' && device.bluetoothId !== '' ? device.bluetoothId : null,
+                bluetoothName: typeof device.bluetoothName === 'string' ? device.bluetoothName : ''
             });
             state.nextId = Math.max(state.nextId, device.id + 1);
         });
@@ -87,7 +88,7 @@
         /* Remembers a new X8 and selects it. Every part of `details` is optional. */
         function add(details) {
             const given = details || {};
-            const device = { id: state.nextId, name: freeName(given.name), code: given.code || '', bluetoothId: given.bluetoothId || null };
+            const device = { id: state.nextId, name: freeName(given.name), code: given.code || '', bluetoothId: given.bluetoothId || null, bluetoothName: given.bluetoothName || '' };
             state.nextId += 1;
             state.devices.push(device);
             state.selected = device.id;
@@ -166,17 +167,23 @@
            Returns the X8, now selected. */
         function takeBluetoothDevice(bluetoothId, bluetoothName) {
             const known = findByBluetoothId(bluetoothId);
+            const name = String(bluetoothName || '');
             if (known) {
-                select(known.id);
+                /* The list did not always keep the device's own name. */
+                const renamed = name !== '' && known.bluetoothName !== name;
+                if (renamed) known.bluetoothName = name;
+                if (state.selected !== known.id) select(known.id);
+                else if (renamed) changed();
                 return known;
             }
             const current = selected();
             if (current && current.bluetoothId === null) {
                 current.bluetoothId = bluetoothId;
+                current.bluetoothName = name;
                 changed();
                 return current;
             }
-            return add({ name: bluetoothName, bluetoothId: bluetoothId });
+            return add({ name: name, bluetoothId: bluetoothId, bluetoothName: name });
         }
 
         /* The device id is no use any more, for example after the browser forgot it. */
@@ -184,6 +191,7 @@
             const device = find(id);
             if (!device || device.bluetoothId === null) return;
             device.bluetoothId = null;
+            device.bluetoothName = '';
             changed();
         }
 

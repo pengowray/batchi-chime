@@ -9,7 +9,8 @@
    Not here, because the app's code for them was not read: a file's information, rename,
    protect, new folders, and deleting a folder or several files.
 
-   x8_bt_tab.js calls X8BluetoothFiles.setUp once. Nothing here has run on an X8. */
+   x8_bt_tab.js calls X8BluetoothFiles.setUp once. Listing and opening files have been
+   used on a real X8; deleting has not. */
 (function () {
     const B = window.X8Bluetooth;
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=21">
+<link rel="stylesheet" href="setup.css?v=22">
 </head>
 <body>
 <main>
@@ -26,8 +26,9 @@
 
   <section id="panel-x8" role="tabpanel" aria-labelledby="tab-x8" hidden>
     <div class="slot" data-slot="devices">
-    <div class="devices" id="x8-devices" data-shared="devices" hidden>
-      <div class="device-row">
+    <div class="devices" id="x8-devices" data-shared="devices">
+      <button class="plain" id="x8-device-add" type="button">Add an X8</button>
+      <div class="device-row" id="x8-device-row" hidden>
         <label for="x8-device">X8</label>
         <select id="x8-device"></select>
         <button class="plain" id="x8-device-edit" type="button" aria-expanded="false" aria-controls="x8-device-editor">Edit</button>
@@ -35,8 +36,18 @@
       <div class="device-editor" id="x8-device-editor" hidden>
         <label for="x8-device-name">Name</label>
         <input id="x8-device-name" type="text" maxlength="30" autocomplete="off">
-        <p class="hint" id="x8-device-kept"></p>
+        <div class="code-row" id="x8-code-row">
+          <label for="x8-code" id="x8-code-label">Remote code (optional)</label>
+          <input id="x8-code" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="6 digits" aria-describedby="x8-code-state">
+          <p class="code-state" id="x8-code-state" role="status">
+            <strong><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="x8-code-state-name"></span></strong>
+            <span id="x8-code-state-detail"></span>
+          </p>
+        </div>
+        <span class="editor-label">Bluetooth</span>
+        <p class="bluetooth-device"><span id="x8-device-bluetooth"></span><small id="x8-device-bluetooth-id"></small></p>
         <button class="plain" id="x8-device-forget" type="button">Forget this X8</button>
+        <p class="hint">Saved only in this browser.</p>
       </div>
     </div>
     </div>
@@ -63,17 +74,6 @@
       <button class="command" type="button" data-mode="6">1:1</button>
     </div>
     <p class="status" id="x8-remote-status" role="status"></p>
-
-    <div class="slot" data-slot="code">
-    <div class="code-row" id="x8-code-row" data-shared="code">
-      <label for="x8-code" id="x8-code-label">Remote code (optional)</label>
-      <input id="x8-code" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="6 digits" aria-describedby="x8-code-state">
-      <p class="code-state" id="x8-code-state" role="status">
-        <strong><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="x8-code-state-name"></span></strong>
-        <span id="x8-code-state-detail"></span>
-      </p>
-    </div>
-    </div>
 
     <div class="slot" data-slot="location">
     <div id="x8-location" data-shared="location">
@@ -102,6 +102,7 @@
       <summary>Setup and problems</summary>
       <ul class="help">
         <li>On the X8: open SETTINGS, Phone tab, and turn on Phone remote. Open BAT DETECTOR.</li>
+        <li>Remote code: needed only while the X8&rsquo;s Remote code switch is on. Press Edit, or Add an X8, to enter the code from the X8&rsquo;s Phone tab.</li>
         <li>Hold this device 10 to 20&nbsp;cm from the X8&rsquo;s microphones, with the volume up.</li>
         <li>One low note from the X8: the command failed. The X8&rsquo;s screen shows the reason.</li>
         <li>REC PAUSE is on and the X8 is stopped: press REC once first.</li>
@@ -135,12 +136,41 @@
       <p class="code-banner" id="bt-code-banner" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="bt-code-banner-text"></span></p>
       <div id="bt-lock" hidden>
         <p class="note" id="bt-lock-note" role="status"></p>
-        <div class="slot" data-slot="code"></div>
+        <button class="plain" id="bt-enter-code" type="button">Enter remote code</button>
       </div>
 
       <div id="bt-live" hidden>
         <p class="transport"><span id="bt-transport"></span><span id="bt-counter"></span></p>
-        <div class="x8-buttons" role="group" aria-label="X8 buttons">
+        <p class="popup" id="bt-popup" role="status" hidden></p>
+        <div id="bt-bat" hidden>
+          <h3 class="with-value">Bat commands <span id="bt-build"></span></h3>
+          <div class="screen-buttons" id="bt-screens" role="group" aria-labelledby="bt-screens-label" hidden>
+            <span id="bt-screens-label">Open on the X8</span>
+            <button class="command" type="button" data-screen="1">BAT DETECTOR</button>
+            <button class="command" type="button" data-screen="0">MANUAL</button>
+          </div>
+          <p class="note" id="bt-bat-note" role="status" hidden></p>
+          <div class="remote-buttons">
+            <button class="command" id="bt-start" type="button">Start recording</button>
+            <button class="command" id="bt-stop" type="button">Stop recording</button>
+          </div>
+          <div class="slot" data-slot="mute"></div>
+          <h3 id="bt-modes-label">Listening mode</h3>
+          <div class="mode-buttons" role="group" aria-labelledby="bt-modes-label">
+            <button class="command" type="button" data-mode="1">HET</button>
+            <button class="command" type="button" data-mode="2">COMB</button>
+            <button class="command" type="button" data-mode="3">FD</button>
+            <button class="command" type="button" data-mode="4">TE</button>
+            <button class="command" type="button" data-mode="6">1:1</button>
+          </div>
+          <button class="command wide" id="bt-clock" type="button">Set X8 clock</button>
+          <p class="status" id="bt-status" role="status"></p>
+          <div id="bt-bats"></div>
+          <div class="slot" data-slot="location"></div>
+        </div>
+
+        <h3 id="bt-buttons-label">X8 buttons</h3>
+        <div class="x8-buttons" role="group" aria-labelledby="bt-buttons-label">
           <button class="command" type="button" data-button="REC">REC</button>
           <button class="command" type="button" data-button="HOME">STOP<small>HOME</small></button>
           <button class="command" type="button" data-button="PLAY">PLAY</button>
@@ -157,46 +187,25 @@
           <dt>App</dt><dd id="bt-app"></dd>
           <dt>File</dt><dd id="bt-file"></dd>
           <dt>Recording time left</dt><dd id="bt-remaining"></dd>
-          <dt>Battery</dt><dd id="bt-battery"></dd>
+          <dt>Battery</dt><dd id="bt-battery"><svg id="bt-battery-icon" viewBox="0 0 34 16" width="34" height="16" role="img" hidden><rect x="1" y="1" width="28" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="30.5" y="5" width="2.5" height="6" rx="1" fill="currentColor"/><rect id="bt-battery-fill" x="3" y="3" width="0" height="10" rx="1" fill="currentColor"/></svg><span id="bt-battery-text"></span></dd>
         </dl>
         <h3 id="bt-levels-label">Levels</h3>
         <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
 
         <div id="bt-files"></div>
         <div id="bt-settings"></div>
-
-        <label class="check with-value"><input id="bt-bat-on" type="checkbox"> Bat firmware commands <span id="bt-build"></span></label>
-        <p class="note" id="bt-bat-note" role="status" hidden></p>
-        <div id="bt-bat" hidden>
-          <div id="bt-bats"></div>
-          <button class="send" id="bt-clock" type="button">Set X8 clock</button>
-          <div class="remote-buttons">
-            <button class="command" id="bt-start" type="button">Start recording</button>
-            <button class="command" id="bt-stop" type="button">Stop recording</button>
-          </div>
-          <div class="slot" data-slot="mute"></div>
-          <h3 id="bt-modes-label">Listening mode</h3>
-          <div class="mode-buttons" role="group" aria-labelledby="bt-modes-label">
-            <button class="command" type="button" data-mode="1">HET</button>
-            <button class="command" type="button" data-mode="2">COMB</button>
-            <button class="command" type="button" data-mode="3">FD</button>
-            <button class="command" type="button" data-mode="4">TE</button>
-            <button class="command" type="button" data-mode="6">1:1</button>
-          </div>
-          <p class="status" id="bt-status" role="status"></p>
-          <div class="slot" data-slot="location"></div>
-        </div>
       </div>
 
-      <p class="note exception">This tab has never been tested with a real AK-BT1 adapter.</p>
       <details>
         <summary>Setup and problems</summary>
         <ul class="help">
           <li>Adapter: the AK-BT1 must be fitted to the X8, with the X8&rsquo;s Bluetooth turned on.</li>
           <li>Browser: Chrome or Edge on Android or a computer. Not iPhone.</li>
           <li>X8 buttons: REC, STOP, PLAY and MARK work with any X8 firmware. STOP presses the X8&rsquo;s HOME button.</li>
-          <li>Bat firmware commands: tick the box on an X8 with bat firmware B298 or later, and open BAT DETECTOR on the X8.</li>
-          <li>Remote code: needed while the X8&rsquo;s Remote code switch is on. The page sends it once, when it connects. Before B298 the X8 calls it Phone code.</li>
+          <li>Bat commands: shown on an X8 with bat firmware B298 or later. They work while BAT DETECTOR is open on the X8.</li>
+          <li>PLAY: plays the current file on TASCAM&rsquo;s firmware, and on bat firmware B301 or later. On B298 to B300, PLAY in BAT DETECTOR switches between BAT DETECTOR and MANUAL.</li>
+          <li>Sliders: double-click a slider to set LEVEL to 0&nbsp;dB, PAN to the centre, or a metronome setting to its default. On a phone, double-tap the slider or tap the number beside it.</li>
+          <li>Remote code: needed while the X8&rsquo;s Remote code switch is on. Press Edit to enter it. The page sends it once, when it connects. Before B298 the X8 calls it Phone code.</li>
         </ul>
       </details>
     </div>
@@ -315,12 +324,12 @@
 <script src="audiomothchime_connector.js?v=4"></script>
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
-<script src="x8_devices.js?v=2"></script>
-<script src="x8_bt.js?v=11"></script>
-<script src="x8_bt_settings.js?v=3"></script>
-<script src="x8_bt_files.js?v=1"></script>
-<script src="x8_bt_bats.js?v=1"></script>
-<script src="x8_bt_tab.js?v=12"></script>
-<script src="setup.js?v=18"></script>
+<script src="x8_devices.js?v=3"></script>
+<script src="x8_bt.js?v=12"></script>
+<script src="x8_bt_settings.js?v=4"></script>
+<script src="x8_bt_files.js?v=2"></script>
+<script src="x8_bt_bats.js?v=2"></script>
+<script src="x8_bt_tab.js?v=13"></script>
+<script src="setup.js?v=19"></script>
 </body>
 </html>

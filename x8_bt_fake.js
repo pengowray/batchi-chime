@@ -3,7 +3,7 @@
 /* A fake X8 for trying the X8 Bluetooth tab in a browser with no AK-BT1. The page loads
    this file only when its address has ?fake-x8, so the published page never runs it.
 
-     ?fake-x8              an X8 with bat firmware B298
+     ?fake-x8              an X8 with bat firmware B301
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -25,7 +25,7 @@
 
     const fake = {
         firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
-        build: 298,
+        build: 301,
         screenOpen: true,
         mode: 1,
         /* The result code for the next bat command, in place of the fake's own choice. */
@@ -394,8 +394,8 @@
 
         function setTransport(next) {
             if (next === transport) return;
-            if (next === 0x82 && transport !== 0x81) { take += 1; seconds = 0; fake.selectedFile = null; sendFileName(); }
-            if (next === 0x81) { take += 1; seconds = 0; fake.selectedFile = null; sendFileName(); }
+            if (next === 0x81 && transport !== 0x82) { take += 1; seconds = 0; fake.selectedFile = null; sendFileName(); }
+            if (next === 0x82) { take += 1; seconds = 0; fake.selectedFile = null; sendFileName(); }
             if (next === 0x11 && transport === 0x10) seconds = 0;
             transport = next;
             sendTransport();
@@ -411,26 +411,26 @@
                 sendCounter();
                 return true;
             }
-            if (number === B.BUTTON.REC) setTransport(transport === 0x81 ? 0x82 : transport === 0x82 ? 0x82 : 0x81);
+            if (number === B.BUTTON.REC) setTransport(transport === 0x82 ? 0x81 : transport === 0x81 ? 0x81 : 0x82);
             else if (number === B.BUTTON.HOME) setTransport(0x10);
             else if (number === B.BUTTON.PLAY) setTransport(transport === 0x11 ? 0x12 : 0x11);
-            else if (number === B.BUTTON.MARK) return transport === 0x82;
+            else if (number === B.BUTTON.MARK) return transport === 0x81;
             return true;
         }
 
         function batResult(command, argument) {
             const C = B.BAT_COMMAND;
             if (command === C.START) {
-                if (transport === 0x82) return 2;
-                setTransport(0x82);
+                if (transport === 0x81) return 2;
+                setTransport(0x81);
                 return 1;
             }
             if (command === C.STOP) {
-                if (transport !== 0x82 && transport !== 0x81) return 4;
+                if (transport !== 0x81 && transport !== 0x82) return 4;
                 setTransport(0x10);
                 return 3;
             }
-            if (command === C.SET_CLOCK) return transport === 0x82 ? 10 : 9;
+            if (command === C.SET_CLOCK) return transport === 0x81 ? 10 : 9;
             if (command === C.LISTEN) {
                 resultMode = argument;
                 if ([1, 2, 3, 4, 6].indexOf(argument) < 0) return 13;
@@ -465,13 +465,19 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.DETECTION) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.SCREEN) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STREAM) {
                     streamBits = bytes[6] & 3;
                     fake.streamAsked.push(streamBits);
                     toPage(from(B.CLASS.SETTING, [0x42, 0x44, streamBits]));
+                    return;
+                }
+                if (number === B.BAT.SCREEN) {
+                    if (fake.build < B.SCREEN_BUILD) { refuse(bytes, 0xa5); return; }
+                    fake.screenOpen = bytes[6] === 1;
+                    toPage(from(B.CLASS.SETTING, [0x42, 0x46, bytes[6]]));
                     return;
                 }
                 if (number === B.BAT.STATUS) {
@@ -663,11 +669,11 @@
         }
 
         timers.push(setInterval(function () {
-            if (transport === 0x82 || transport === 0x11) {
+            if (transport === 0x81 || transport === 0x11) {
                 seconds += 1;
-                if (transport === 0x82) remaining -= 1;
+                if (transport === 0x81) remaining -= 1;
                 sendCounter();
-                if (transport === 0x82 && seconds % 10 === 0) sendRemaining();
+                if (transport === 0x81 && seconds % 10 === 0) sendRemaining();
             }
         }, 1000));
         timers.push(setInterval(sendMeters, 200));
@@ -731,6 +737,11 @@
            needsAdvertisement, outOfRange. */
         fake.drop = close;
         fake.press = pressButton;
+        /* FakeX8.popup('ERROR 33') shows a pop-up, and FakeX8.popup('') closes it. */
+        fake.popup = function (text) {
+            const command = text.indexOf('CAUTION') === 0 ? B.PAYLOAD.CAUTION : text.indexOf('CONFIRM') === 0 ? B.PAYLOAD.CONFIRM : B.PAYLOAD.ERROR;
+            toPage(from(B.CLASS.PAYLOAD, [command, 0, 0, 0, 0, 0, 0, 0, 0, text.length]), Array.from(text, function (letter) { return letter.charCodeAt(0); }));
+        };
 
         return { fifo: fifo, credits: credits, close: close };
     }

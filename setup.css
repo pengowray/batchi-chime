@@ -164,8 +164,8 @@ h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 .code-row input::placeholder { font-size: 16px; font-weight: 400; letter-spacing: 0; }
 .code-state { margin: 0; min-height: calc(3 * 1.45em); color: var(--muted); font-size: 13px; }
 .code-state strong { display: flex; align-items: center; gap: 4px; color: var(--text); font-size: 15px; }
-/* Most X8s ask for no code, so the field is below the commands. While a code is in use,
-   this line above the commands says so, where it is seen at every press. */
+/* The code field is in the X8's editor, which is closed in use. While a code is in use, this
+   line above the commands says so, without the digits. */
 .code-banner { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .code-row[data-state="in-use"] input { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .code-row[data-state="in-use"] strong { color: var(--accent); }
@@ -259,6 +259,14 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
    with HOME under it. */
 .x8-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .x8-buttons small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1; }
+/* The X8's pop-up: the recorder waits for the user, so it is the page's error colour. */
+.popup { margin: 0 0 12px; color: var(--rec); font-weight: 600; }
+/* Which of the two is open on the X8: marked as the listening mode is. */
+.screen-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin: -8px 0 16px; }
+.screen-buttons span { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.command.wide { width: 100%; margin-top: 12px; }
+#bt-battery { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-height: 1.45em; }
+#bt-battery.low { color: var(--rec); font-weight: 600; }
 .status.one { min-height: 1.45em; margin: 4px 0 8px; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 16px; font-variant-numeric: tabular-nums; }
 .facts dt { color: var(--muted); }
@@ -280,24 +288,28 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* A heading with its current value at the right, such as the bat firmware's build. */
 h3.with-value { display: flex; justify-content: space-between; align-items: baseline; }
 h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.check.with-value span { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 /* The listening mode that the X8 reports: the same mark as a chosen option. */
 .command[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
-/* The remembered X8s, at the top of both X8 tabs: which one the tab is talking to. It is one
-   row, shown only once an X8 is remembered. The name and Forget are behind Edit, because
-   they are needed once for each X8. */
+/* The remembered X8s, at the top of both X8 tabs: which one the tab is talking to. The name,
+   the Remote code, the Bluetooth device and Forget are behind Edit, because they are needed
+   once for each X8, and so that the code is not on screen in use. */
 .devices { margin: 0 0 12px; }
+.devices > .plain { margin: 0; }
 .device-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
 .device-row label { color: var(--muted); }
 .device-row .plain { margin: 0; }
 .device-editor { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .device-editor label { color: var(--muted); }
+.device-editor .code-row { grid-column: 1 / -1; margin: 4px 0; }
+.device-editor .editor-label { align-self: start; color: var(--muted); }
+.bluetooth-device { margin: 0; overflow-wrap: anywhere; }
+.bluetooth-device small { display: block; color: var(--muted); font-size: 13px; }
 .device-editor .hint { grid-column: 1 / -1; margin: 0; }
 .device-editor .plain { grid-column: 1 / -1; justify-self: start; margin: 0; }
 
-/* The X8 Bluetooth tab while the X8 wants its code: the message, and the X8 code field
-   under it. A wrong code is the X8's red, as other errors are. */
+/* The X8 Bluetooth tab while the X8 wants its code: the message, and a button that opens the
+   editor when it is closed. A wrong code is the X8's red, as other errors are. */
 #bt-lock .note { margin: 0 0 12px; font-weight: 600; }
 #bt-lock .note.error { color: var(--rec); }
 #bt-lock .note.quiet { color: var(--muted); font-weight: 400; }
@@ -335,6 +347,11 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .slider { display: grid; grid-template-columns: minmax(0, 1fr) 3.2em; gap: 6px; align-items: center; min-height: 44px; }
 .slider input { width: 100%; margin: 0; accent-color: var(--accent); }
 .slider-value { text-align: right; font-variant-numeric: tabular-nums; }
+/* Where a press on the value sets 0 dB, the centre or the default, the value is a button, and
+   has an outline while it is at any other value. */
+button.slider-value { min-height: 32px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+button.slider-value:disabled { border-color: transparent; cursor: default; }
+button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .slider-value.asked { color: var(--accent); }
 /* The X8's clock takes the whole line under its name. */
 .clock-line { grid-template-columns: auto 1fr; }
@@ -388,6 +405,9 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .bat-latest.empty strong { color: var(--muted); font-size: 15px; font-weight: 400; }
 .bat-latest.fresh { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--accent-text); }
 .bat-latest.fresh .bat-age, .bat-latest.fresh .bat-details { color: var(--accent-text); }
+/* The height of the block with the latest detection, four rows and the counts, so that the
+   buttons below stay in place as detections arrive. */
+.bat-heard { min-height: 200px; }
 .bat-list { width: 100%; margin: 0 0 4px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .bat-list td { padding: 2px 8px 2px 0; }
 .bat-list td:first-child { width: 5.5em; color: var(--muted); }

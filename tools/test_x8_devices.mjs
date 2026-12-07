@@ -33,7 +33,7 @@ test('with nothing stored the list is empty and nothing is selected', () => {
 test('an added X8 is selected, and is named X8 with the first free number', () => {
     const store = D.open(storage());
     const first = store.add();
-    assert.deepEqual(first, { id: 1, name: 'X8 1', code: '', bluetoothId: null });
+    assert.deepEqual(first, { id: 1, name: 'X8 1', code: '', bluetoothId: null, bluetoothName: '' });
     store.add();
     store.add({ name: 'Pengo\'s X8', code: '493 817' });
     assert.deepEqual(names(store), ['X8 1', 'X8 2', 'Pengo\'s X8']);
@@ -56,7 +56,7 @@ test('the list is stored at each change and read back', () => {
     store.add({ name: 'B' });
     store.select(1);
     assert.deepEqual(kept.stored(), {
-        devices: [{ id: 1, name: 'A', code: '123456', bluetoothId: null }, { id: 2, name: 'B', code: '', bluetoothId: null }],
+        devices: [{ id: 1, name: 'A', code: '123456', bluetoothId: null, bluetoothName: '' }, { id: 2, name: 'B', code: '', bluetoothId: null, bluetoothName: '' }],
         selected: 1
     });
     const again = D.open(kept);
@@ -125,7 +125,7 @@ test('a scanned code goes to the selected X8 when it has no whole code', () => {
 
 test('a scanned code adds an X8 when the selected one has another code, or there is none', () => {
     const empty = D.open(storage());
-    assert.deepEqual(empty.takeScannedCode('493 817'), { id: 1, name: 'X8 1', code: '493 817', bluetoothId: null });
+    assert.deepEqual(empty.takeScannedCode('493 817'), { id: 1, name: 'X8 1', code: '493 817', bluetoothId: null, bluetoothName: '' });
     const store = D.open(storage());
     store.add({ name: 'A', code: '111111' });
     assert.equal(store.takeScannedCode('493 817').name, 'X8 1');
@@ -148,7 +148,7 @@ test('a connected Bluetooth device goes to the selected X8 when it has none', ()
     const store = D.open(kept);
     store.add({ name: 'Pengo\'s X8', code: '493 817' });
     assert.equal(store.takeBluetoothDevice('aaa', 'Portacapture X8').name, 'Pengo\'s X8');
-    assert.deepEqual(kept.stored().devices[0], { id: 1, name: 'Pengo\'s X8', code: '493 817', bluetoothId: 'aaa' });
+    assert.deepEqual(kept.stored().devices[0], { id: 1, name: 'Pengo\'s X8', code: '493 817', bluetoothId: 'aaa', bluetoothName: 'Portacapture X8' });
     assert.equal(store.findByBluetoothId('aaa').id, 1);
     assert.equal(store.findByBluetoothId('bbb'), null);
 });
@@ -167,7 +167,7 @@ test('the one Remote code kept before this list becomes the first X8', () => {
     const kept = storage();
     const store = D.open(kept, '493 817');
     assert.equal(store.migrated, true);
-    assert.deepEqual(store.list(), [{ id: 1, name: 'X8 1', code: '493 817', bluetoothId: null }]);
+    assert.deepEqual(store.list(), [{ id: 1, name: 'X8 1', code: '493 817', bluetoothId: null, bluetoothName: '' }]);
     assert.equal(store.selected().id, 1);
     // Not again on the next visit, also after that X8 is forgotten.
     store.forget(1);
@@ -191,7 +191,7 @@ test('stored text that is not a list of X8s gives an empty list', () => {
         devices: [{ id: 2, name: 'A' }, { id: 2, name: 'again' }, { id: 'x', name: 'B' }, { id: 4, name: ' ' }, null, { id: 7, name: 'C', code: 5, bluetoothId: '' }],
         selected: 99
     }));
-    assert.deepEqual(state.devices, [{ id: 2, name: 'A', code: '', bluetoothId: null }, { id: 7, name: 'C', code: '', bluetoothId: null }]);
+    assert.deepEqual(state.devices, [{ id: 2, name: 'A', code: '', bluetoothId: null, bluetoothName: '' }, { id: 7, name: 'C', code: '', bluetoothId: null, bluetoothName: '' }]);
     assert.equal(state.selected, 2);
     assert.equal(state.nextId, 8);
 });
@@ -217,4 +217,15 @@ test('listeners hear each change, and not a call that changes nothing', () => {
     store.setCode(device.id, '');
     store.setCode(device.id, '1');
     assert.equal(calls, 3);
+});
+
+test('the name of a Bluetooth device is kept, also for an X8 stored before names were', () => {
+    const kept = storage({ [D.STORAGE_KEY]: JSON.stringify({ devices: [{ id: 1, name: 'A', code: '', bluetoothId: 'aaa' }], selected: 1 }) });
+    const store = D.open(kept, undefined);
+    assert.equal(store.selected().bluetoothName, '');
+    store.takeBluetoothDevice('aaa', 'Portacapture X8');
+    assert.equal(store.selected().bluetoothName, 'Portacapture X8');
+    assert.equal(kept.stored().devices[0].bluetoothName, 'Portacapture X8');
+    store.clearBluetoothId(1);
+    assert.equal(store.selected().bluetoothName, '');
 });

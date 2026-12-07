@@ -4,7 +4,8 @@
    stock firmware (V2.03), from u-blox's serial port service documents, and from TASCAM's
    Android app (Portacapture Control 2.0.0), whose behaviour the connection copies: flow
    control with credits, every write with response, no answer to the keep-alive, and the
-   same first requests. Nothing here has been tried against an AK-BT1 yet.
+   same first requests. Connecting, the lock, settings, buttons, recording and the file list
+   have been used with an AK-BT1 and bat firmware B298. Deleting a file has not been tried.
    docs/BLUETOOTH.md in the oversample-tascam-firmware repository describes the protocol.
    The notes behind it are beside it in docs/bluetooth/: link.md, messages.md, settings.md
    and app.md (what TASCAM's app does). tools/test_x8_bt.mjs tests the framing and the
@@ -43,7 +44,11 @@
     /* Bat firmware B298 and later answers these three message numbers in the settings class.
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
-    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245 };
+    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246 };
+    /* The first build that answers BAT.SCREEN. From this build PLAY over Bluetooth plays or
+       pauses the current file in MANUAL; in earlier builds it swaps between BAT DETECTOR's
+       screen and MANUAL's, as the X8's own PLAY button does. */
+    const SCREEN_BUILD = 301;
     /* What BAT DETECTOR took a detection to be. */
     const BAT_KIND = { TONE: 0, BROADBAND: 1, TOO_LOW: 2, AUDIBLE: 3, SINGLE: 4, BAT_CALL: 5 };
     /* The payload-class command of the bat firmware's waterfall. */
@@ -54,11 +59,13 @@
     /* The same command and listening mode numbers as the phone remote by sound. */
     const BAT_COMMAND = { START: 1, STOP: 2, SET_CLOCK: 3, LISTEN: 4 };
 
-    /* 0x88 to 0x8A are the recording guide's three pages: TASCAM's app shows the guide for
+    /* With REC PAUSE on, a real X8 sends 0x82 after the first press of REC, with the counter
+       still, and 0x81 after the second, with the counter running.
+       0x88 to 0x8A are the recording guide's three pages: TASCAM's app shows the guide for
        them. Whether the X8 is writing a take in these states is not known. */
     const TRANSPORT = {
         0x10: 'stopped', 0x11: 'playing', 0x12: 'paused', 0x13: 'search-forward', 0x14: 'search-back',
-        0x81: 'standby', 0x82: 'recording', 0x88: 'guide', 0x89: 'guide', 0x8a: 'guide'
+        0x81: 'recording', 0x82: 'standby', 0x88: 'guide', 0x89: 'guide', 0x8a: 'guide'
     };
 
     /* Consistent Overhead Byte Stuffing: the result has no zero byte. */
@@ -252,7 +259,7 @@
     /* TASCAM's own settings that the page shows and changes. Each is here only because its
        message number and argument layout are the same in the stock firmware (read for
        docs/BLUETOOTH.md) and in TASCAM's app; the value meanings are the firmware's, with
-       the X8's own names. Nothing here has run on an X8. Left out on purpose: phantom
+       the X8's own names. Left out on purpose: phantom
        power (0x0FF0), and INPUT SELECT, STEREO LINK, AUTO GAIN and LIMITER, which the app
        sends but does not read back from these packets.
 
@@ -261,7 +268,9 @@
        own screen gives the first one, 1 if left out) and argument 2 the value. In its
        replies the X8 adds 0x40 to the number of a track that is stereo linked.
        `optionsBy` names another setting whose value picks the option list.
-       `range` is [lowest, highest] for a setting that is a number, with `unit` after it.
+       `range` is [lowest, highest] for a setting that is a number, with `unit` after it, and
+       `reset` is the value that a double-click on its slider sets: 0 dB, the centre, or the
+       X8's default.
        More can be added as rows.
 
        Also left out: NOISE GATE and EQ (the app does not read them back either), the
@@ -309,9 +318,9 @@
         /* The monitor levels of the MIXER screen. TASCAM's app reads all three from settings
            packets in this layout, and takes 20 off PAN, so 20 is the centre. LEVEL 97 is
            0 dB on the X8; the rest of its scale has not been read. */
-        { key: 'mixerLevel', number: 0x0c03, menu: 'MIXER', name: 'LEVEL', per: 'track', count: 6, range: [0, 127] },
-        { key: 'mixerPan', number: 0x0c02, menu: 'MIXER', name: 'PAN', per: 'track', count: 6, range: [0, 40], format: 'pan' },
-        { key: 'mixerMaster', number: 0x0c08, menu: 'MIXER', name: 'MASTER LEVEL', range: [0, 127] },
+        { key: 'mixerLevel', number: 0x0c03, menu: 'MIXER', name: 'LEVEL', per: 'track', count: 6, range: [0, 127], reset: 97 },
+        { key: 'mixerPan', number: 0x0c02, menu: 'MIXER', name: 'PAN', per: 'track', count: 6, range: [0, 40], reset: 20, format: 'pan' },
+        { key: 'mixerMaster', number: 0x0c08, menu: 'MIXER', name: 'MASTER LEVEL', range: [0, 127], reset: 97 },
         { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON },
         { key: 'micTrimL', number: 0x0f12, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC L', options: MIC_TRIMS },
         { key: 'micTrimR', number: 0x0f13, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC R', options: MIC_TRIMS },
@@ -325,12 +334,12 @@
         /* The X8's clock, in the X8's own local time: it has no time zone. It is not a
            value in argument 1, so setDateTime and the 'date-time' packet handle it. */
         { key: 'dateTime', number: 0x0700, menu: 'SYSTEM', name: 'DATE/TIME', special: 'dateTime' },
-        { key: 'metronomeTempo', number: 0x0502, menu: 'METRONOME', name: 'TEMPO', range: [20, 250] },
+        { key: 'metronomeTempo', number: 0x0502, menu: 'METRONOME', name: 'TEMPO', range: [20, 250], reset: 120 },
         { key: 'metronomeBeat', number: 0x0501, menu: 'METRONOME', name: 'BEAT',
             options: [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7'], [8, '8'], [9, '9']] },
         { key: 'metronomeAccent', number: 0x0507, menu: 'METRONOME', name: 'ACCENT', options: OFF_ON },
         { key: 'metronomeSound', number: 0x0503, menu: 'METRONOME', name: 'SOUND', options: [[0, 'CLICK'], [1, 'STICK'], [2, 'BELL']] },
-        { key: 'metronomeLevel', number: 0x0504, menu: 'METRONOME', name: 'LEVEL', range: [0, 100] }
+        { key: 'metronomeLevel', number: 0x0504, menu: 'METRONOME', name: 'LEVEL', range: [0, 100], reset: 50 }
     ];
 
     /* Sets the X8's clock to `date`, in this device's local time. The bytes are the ones
@@ -350,14 +359,15 @@
     }
 
     /* What a 'setting' packet from the X8 says about one of SETTINGS: { setting, index,
-       value }, with index 0 for a setting without `per`. Null for any other setting, and for
+       value, linked }, with index 0 for a setting without `per`; `linked` is true for a track
+       that is stereo linked. Null for any other setting, and for
        a track or input that the setting does not have. */
     function readSetting(parsed) {
         const setting = SETTINGS.find(function (row) { return row.number === parsed.number; });
         if (!setting || setting.special) return null;
-        if (!setting.per) return { setting: setting, index: 0, value: parsed.values[0] & 0xff };
+        if (!setting.per) return { setting: setting, index: 0, value: parsed.values[0] & 0xff, linked: false };
         const index = parsed.values[0] & 0x3f;
-        return index < setting.count ? { setting: setting, index: index, value: parsed.values[1] & 0xff } : null;
+        return index < setting.count ? { setting: setting, index: index, value: parsed.values[1] & 0xff, linked: (parsed.values[0] & 0x40) !== 0 } : null;
     }
 
     /* The GAIN of tracks 1 to 6 in one message, each in steps of 0.5 dB from 0. The X8
@@ -436,6 +446,20 @@
         return packet(CLASS.SETTING, KIND.SET, u16(BAT.STREAM).concat([(detections ? 1 : 0) | (waterfall ? 2 : 0)]));
     }
 
+    /* Opens BAT DETECTOR, or MANUAL's own screen, from any app, with packets for one write.
+       BAT DETECTOR runs over MANUAL. `manualOpen` is true when MANUAL is the open app: it is
+       then left alone, so a take goes on. Otherwise MANUAL is opened as TASCAM's app opens it,
+       after the bat firmware has been told which of the two is wanted. `playing` is true while
+       a file plays or is paused: it is stopped first. */
+    const SETTING_APP = 0x0d04;
+    const APP_MANUAL = 2;
+    function batScreen(detector, manualOpen, playing) {
+        const packets = playing && detector ? [pressButton(BUTTON.HOME)] : [];
+        packets.push(packet(CLASS.SETTING, KIND.SET, u16(BAT.SCREEN).concat([detector ? 1 : 0])));
+        if (!manualOpen) packets.push(setSetting(SETTING_APP, [APP_MANUAL]));
+        return packets;
+    }
+
     /* With the X8's Remote code switch on, the X8 drops every packet of a connection until
        this one has been accepted. While it is locked the X8 reads only a status request or
        an unlock, and only as the first packet of a write. `digits` is the Remote code's 6
@@ -458,6 +482,11 @@
             text += String.fromCharCode(unit);
         }
         return text;
+    }
+
+    function ascii(bytes) {
+        const end = bytes.indexOf(0);
+        return String.fromCharCode.apply(null, end < 0 ? bytes : bytes.slice(0, end));
     }
 
     /* Describes one decoded frame from the X8, or returns null when it is not a packet.
@@ -487,6 +516,8 @@
                     type: 'bat-status', build: readU16(bytes, 6), screenOpen: (bytes[8] & 1) === 1,
                     /* Locked: this X8 needs its code and this connection has not given it. */
                     locked: (bytes[8] & 2) !== 0, codeNeeded: (bytes[8] & 4) !== 0,
+                    /* BAT PLAYBACK is open. Builds before B301 never say so. */
+                    playbackOpen: (bytes[8] & 8) !== 0,
                     /* Listening mode code, 0 for unknown. */
                     mode: bytes[9],
                     /* The latest command's result code (0 for none yet), a count that goes up
@@ -566,6 +597,11 @@
                 };
             }
             if (command === PAYLOAD.FILE_NAME) return { type: 'file-name', name: utf16(payload) };
+            /* A pop-up on the X8's screen: `text` is the X8's own, such as "ERROR 33". An error
+               or a question is sent again with an empty text when it closes; a caution is not. */
+            if (command === PAYLOAD.CAUTION || command === PAYLOAD.ERROR || command === PAYLOAD.CONFIRM) {
+                return { type: 'popup', command: command, text: ascii(payload).trim() };
+            }
             if (command === WATERFALL) {
                 /* The bat firmware's waterfall. The header says how the columns are laid
                    out, so nothing here is fixed: each column runs from the top row, at
@@ -587,6 +623,22 @@
     const LATER_GRANT = 0x7f;
     /* How long a packet waits for a credit from the X8 before its send fails. */
     const CREDIT_WAIT_MS = 5000;
+    /* Chrome on Linux sometimes refuses a write with "GATT operation already in progress"
+       although this page has no other write under way. Such a write was not sent, and the
+       same write works a moment later. */
+    const BUSY_RETRY_MS = 60;
+    const BUSY_TRIES = 12;
+
+    async function writeWhenFree(write) {
+        for (let tries = 1; ; tries += 1) {
+            try {
+                return await write();
+            } catch (error) {
+                if (tries >= BUSY_TRIES || !/already in progress/i.test(String(error && error.message))) throw error;
+            }
+            await new Promise(function (resolve) { setTimeout(resolve, BUSY_RETRY_MS); });
+        }
+    }
 
     /* The part of a connection that is not Web Bluetooth: framing, flow control, one write
        at a time and parsing. The fake X8 (x8_bt_fake.js) uses it too, so the page's tests go
@@ -619,7 +671,7 @@
         /* Web Bluetooth refuses a write while another is under way. A failed write is
            reported to its own caller and does not stop later ones. */
         function queued(action) {
-            const done = queue.then(action);
+            const done = queue.then(function () { return writeWhenFree(action); });
             queue = done.catch(function () {});
             return done;
         }
@@ -804,7 +856,7 @@
         SETTING_DATE_TIME: SETTING_DATE_TIME, setDateTime: setDateTime,
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
-        BAT: BAT, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
+        BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,
         cobsEncode: cobsEncode, cobsDecode: cobsDecode, frame: frame, FrameReader: FrameReader,

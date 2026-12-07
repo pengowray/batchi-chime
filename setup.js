@@ -25,12 +25,12 @@
         remoteMode: function (mode) { return 'Listening mode ' + mode; },
         remotePlaying: function (name) { return name + ': playing chime\u2026'; },
         remotePlayed: function (name, notes, code) {
-            const how = code ? 'with code ' + codeText(code) : 'without a code';
+            const how = code ? 'with the remote code' : 'without a remote code';
             return name + ': chime played ' + how + '. Listen for ' + notes + ' from the X8.';
         },
         codeUnused: 'Not in use',
         codeUnusedDetail: 'Only if the X8 asks for a code. Its Phone tab shows it.',
-        codeBanner: function (code) { return 'Code ' + codeText(code) + ' in use'; },
+        codeBanner: 'Remote code in use',
         codeInUse: 'In use',
         codeInUseDetail: 'Sent with every command.',
         /* On the X8 Bluetooth tab. */
@@ -43,13 +43,11 @@
         deviceAdd: 'Add an X8',
         deviceEdit: 'Edit',
         deviceDone: 'Done',
-        /* What the page keeps for the selected X8, under its name. */
-        deviceKept: function (hasCode, hasBluetooth) {
-            const kept = [];
-            if (hasCode) kept.push('Remote code');
-            if (hasBluetooth) kept.push('Bluetooth device');
-            return 'Remembered: ' + (kept.length > 0 ? kept.join(', ') : 'name only');
-        },
+        /* The Bluetooth device that this browser was given for the selected X8. Every X8 has
+           the same Bluetooth name, so the id the browser made for it is shown as well. */
+        bluetoothNone: 'Not connected yet',
+        bluetoothUnnamed: 'Name shown after the next connection',
+        bluetoothId: function (id) { return 'ID in this browser: ' + id; },
         codeInvalid: "Remote code not valid: enter the 6 digits on the X8's Phone tab, or clear the field.",
 
         remoteCancelled: function (name) { return name + ': cancelled.'; },
@@ -567,7 +565,10 @@
         const text = element('x8-code').value.trim();
         if (text === '') return null;
         const digits = window.X8Remote.codeDigits(text);
-        if (digits === null) return fieldError(panel, 'x8-code', TEXT.codeInvalid);
+        if (digits === null) {
+            setDeviceEditor(true);
+            return fieldError(panel, 'x8-code', TEXT.codeInvalid);
+        }
         return digits;
     }
 
@@ -591,12 +592,14 @@
         element('x8-code-state-detail').textContent = state === 'in-use' ? inUseDetail : state === 'unused' ? TEXT.codeUnusedDetail : '';
     }
 
-    /* Above the command buttons while a code is in use. It follows the field when the
+    /* Above the command buttons while a code is in use. The digits show only in the open
+       editor, so that they are not on screen while the page is used near other people.
+       The line follows the field when the
        field is left, not at each key, so the buttons do not move while the code is typed. */
     function showCodeBanner() {
         const digits = window.X8Remote.codeDigits(element('x8-code').value.trim());
         element('x8-code-banner').hidden = digits === null;
-        if (digits !== null) element('x8-code-banner-text').textContent = TEXT.codeBanner(digits);
+        element('x8-code-banner-text').textContent = TEXT.codeBanner;
     }
 
     /* Returns { latitude, longitude }, both null when the field is blank. The field has
@@ -1032,7 +1035,7 @@
             element('panel-' + tab.dataset.tab).hidden = !selected;
             if (selected && moveFocus) tab.focus();
         });
-        /* The two X8 tabs have the same remembered X8s, Remote code field, Headphones while
+        /* The two X8 tabs have the same remembered X8s (with the Remote code), Headphones while
            recording choice and location field. Each is one element, which moves to the
            selected tab's place for it. */
         document.querySelectorAll('[data-shared]').forEach(function (block) {
@@ -1041,8 +1044,10 @@
         });
         saved.tab = name;
         save();
-        /* The Remote code's line says when the code is sent, which differs between the two tabs. */
+        /* The Remote code's line says when the code is sent, which differs between the two tabs.
+           Add an X8 is only on the Tascam X8 tab. */
         showCodeState();
+        showDevices();
         try {
             history.replaceState(null, '', '#' + name);
         } catch (error) {
@@ -1100,8 +1105,6 @@
         });
     });
     showIdle(remotePanels[0]);
-    /* The code stays in the field, where it can be seen. X8 firmware before B283 makes a new
-       code at each power-on, and its screen shows the new one when it refuses the old. */
     document.querySelectorAll('input[name="x8-mute"]').forEach(function (choice) {
         choice.checked = choice.value === String(saved.x8Mute || 0);
         choice.addEventListener('change', function () {
@@ -1109,11 +1112,9 @@
             save();
         });
     });
-    /* The X8s this browser remembers (x8_devices.js). The Remote code field shows the selected
-       X8's code, and typing in the field changes that X8's code. With no X8 remembered the
-       field's text is kept by itself, as it was before the page had the list; a whole code
-       in it becomes the first X8 when the field is left, not at each key, so that nothing
-       appears above the field while the code is typed. */
+    /* The X8s this browser remembers (x8_devices.js). The editor, opened by Edit, has the
+       selected X8's name, Remote code and Bluetooth device. With no X8 remembered, Add an X8
+       makes one and opens its editor; connecting by Bluetooth also adds the X8. */
     let deviceStorage = null;
     try {
         deviceStorage = window.localStorage;
@@ -1121,7 +1122,7 @@
         /* Some private windows refuse even to name it. */
     }
     const devices = window.X8Devices.open(deviceStorage, saved.x8Code);
-    if (devices.migrated) {
+    if (saved.x8Code !== undefined) {
         delete saved.x8Code;
         save();
     }
@@ -1130,7 +1131,9 @@
         const list = devices.list();
         const selected = devices.selected();
         const picker = element('x8-device');
-        element('x8-devices').hidden = list.length === 0;
+        element('x8-device-row').hidden = list.length === 0;
+        /* On the X8 Bluetooth tab, Connect to X8 is what adds the first X8. */
+        element('x8-device-add').hidden = list.length > 0 || saved.tab === 'x8bt';
         /* The options are written again only when they differ, so an open menu stays open. */
         const wanted = list.map(function (device) { return [String(device.id), device.name]; }).concat([['add', TEXT.deviceAdd]]);
         const shown = Array.from(picker.options, function (option) { return [option.value, option.textContent]; });
@@ -1142,11 +1145,13 @@
         const name = element('x8-device-name');
         if (selected && document.activeElement !== name) name.value = selected.name;
         if (selected) {
-            element('x8-device-kept').textContent = TEXT.deviceKept(window.X8Remote.codeDigits(selected.code) !== null, selected.bluetoothId !== null);
+            const known = selected.bluetoothId !== null;
+            element('x8-device-bluetooth').textContent = !known ? TEXT.bluetoothNone : selected.bluetoothName || TEXT.bluetoothUnnamed;
+            element('x8-device-bluetooth-id').textContent = known ? TEXT.bluetoothId(selected.bluetoothId) : '';
         }
         /* Not while the code is being typed: the field's own text is what was stored. */
         const code = element('x8-code');
-        const text = selected ? selected.code : typeof saved.x8Code === 'string' ? saved.x8Code : '';
+        const text = selected ? selected.code : '';
         if (document.activeElement !== code && code.value.trim() !== text) {
             code.value = text;
             showCodeState();
@@ -1155,10 +1160,22 @@
         }
     }
 
+    /* Called after the editor opens or closes. */
+    const editorListeners = [];
+
     function setDeviceEditor(open) {
         element('x8-device-editor').hidden = !open;
         element('x8-device-edit').textContent = open ? TEXT.deviceDone : TEXT.deviceEdit;
         element('x8-device-edit').setAttribute('aria-expanded', String(open));
+        editorListeners.forEach(function (listener) { listener(); });
+    }
+
+    /* A new X8 opens with its name ready to type over. */
+    function addDevice() {
+        devices.add();
+        setDeviceEditor(true);
+        element('x8-device-name').value = devices.selected().name;
+        element('x8-device-name').select();
     }
 
     devices.onChange(showDevices);
@@ -1167,12 +1184,9 @@
             devices.select(Number(element('x8-device').value));
             return;
         }
-        /* A new X8 opens with its name ready to type over. */
-        devices.add();
-        setDeviceEditor(true);
-        element('x8-device-name').value = devices.selected().name;
-        element('x8-device-name').select();
+        addDevice();
     });
+    element('x8-device-add').addEventListener('click', addDevice);
     element('x8-device-edit').addEventListener('click', function () {
         setDeviceEditor(element('x8-device-editor').hidden);
     });
@@ -1191,23 +1205,11 @@
     showCodeState();
     showCodeBanner();
     element('x8-code').addEventListener('change', function () {
-        const text = element('x8-code').value.trim();
-        if (!devices.selected() && window.X8Remote.codeDigits(text) !== null) {
-            delete saved.x8Code;
-            save();
-            devices.add({ code: text });
-        }
         showCodeBanner();
     });
     element('x8-code').addEventListener('input', function () {
         showCodeState();
-        const text = element('x8-code').value.trim();
-        if (devices.selected()) {
-            devices.setCode(devices.selected().id, text);
-        } else {
-            saved.x8Code = text;
-            save();
-        }
+        if (devices.selected()) devices.setCode(devices.selected().id, element('x8-code').value.trim());
     });
     ['x8-code', 'x8-loc'].forEach(function (id) {
         element(id).addEventListener('input', function () {
@@ -1232,7 +1234,12 @@
     const bluetoothPanel = window.X8BluetoothTab.setUp({
         readLocation: readLocation, followedLocation: followedLocation, muteChoice: muteChoice, showStatus: showStatus,
         showCodeState: showCodeState,
-        devices: devices
+        devices: devices,
+        editor: {
+            isOpen: function () { return !element('x8-device-editor').hidden; },
+            set: setDeviceEditor,
+            onChange: function (listener) { editorListeners.push(listener); }
+        }
     });
     setUpFollowLocation(function () { return saved.tab === 'x8bt' ? bluetoothPanel : remotePanels[0]; });
     /* A location error on the X8 Bluetooth tab goes when the field changes. */

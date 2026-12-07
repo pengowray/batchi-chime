@@ -69,7 +69,7 @@ test('requests are 14 bytes with big-endian numbers', () => {
 
 test('packets from the X8 are read, with 4 spare bytes after the 14', () => {
     assert.deepEqual(B.parse(bytes('44 52 20 20 00 82 00 00 00 00 00 00 00 00 00 00 00 00')),
-        { type: 'transport', code: 0x82, state: 'recording' });
+        { type: 'transport', code: 0x82, state: 'standby' });
     assert.deepEqual(B.parse(bytes('44 52 20 20 11 03 00 00 00 0a 00 00 01 00 00 00 00 00')),
         { type: 'counter', rateIndex: 3, counter: 10, fileLength: 256 });
     assert.deepEqual(B.parse(bytes('44 52 20 20 31 00 00 0e 10 00 00 00 00 00')),
@@ -108,7 +108,7 @@ test('the battery is the byte at offset 7 of status 0x20, sub-command 0x05', () 
 test('transport states: searching, and the recording guide for 0x88 to 0x8A', () => {
     const state = (code) => B.parse(Uint8Array.from([0x44, 0x52, 0x20, 0x20, 0x00, code, 0, 0, 0, 0, 0, 0, 0, 0])).state;
     assert.deepEqual([0x10, 0x11, 0x12, 0x13, 0x14, 0x81, 0x82, 0x88, 0x89, 0x8a, 0x15].map(state),
-        ['stopped', 'playing', 'paused', 'search-forward', 'search-back', 'standby', 'recording', 'guide', 'guide', 'guide', 'other']);
+        ['stopped', 'playing', 'paused', 'search-forward', 'search-back', 'recording', 'standby', 'guide', 'guide', 'guide', 'other']);
 });
 
 test('the buttons TASCAM\'s app sends', () => {
@@ -157,7 +157,7 @@ test('a UTC offset west of Greenwich is a negative 16-bit number', () => {
 
 test('bat replies are read, and a refused status request names its message number', () => {
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 40 01 2a 01 03 0c 07 03 00')),
-        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
+        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 01 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: true });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 00 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: false });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 42 a0 02 bf ed b0 1f 45 03')), { type: 'bat-location' });
@@ -496,4 +496,42 @@ test('a waterfall packet is read from its header, not from fixed sizes', () => {
     // A payload shorter than its header says gives the whole columns it has, and no rows gives none.
     assert.equal(B.parse(packet(4, 53, 0, 40, 960, levels.slice(0, 110))).columns.length, 2);
     assert.equal(B.parse(packet(4, 0, 0, 40, 960, [])).columns.length, 0);
+});
+
+test('a pop-up on the X8 is read, and an empty one when it closes', () => {
+    /* Both as a real X8 sent them, without the 4 spare bytes of the header. */
+    const confirm = bytes('44 52 f0 20 39 00 00 00 00 00 00 00 00 09 43 4f 4e 46 49 52 4d 20 31 00 00 00 00');
+    assert.deepEqual(B.parse(confirm), { type: 'popup', command: B.PAYLOAD.CONFIRM, text: 'CONFIRM 1' });
+    const closed = bytes('44 52 f0 20 34 00 00 00 00 00 00 00 00 00 00 00 00 00');
+    assert.deepEqual(B.parse(closed), { type: 'popup', command: B.PAYLOAD.ERROR, text: '' });
+});
+
+test('opening BAT DETECTOR is the bat firmware message, then TASCAM\'s packet that opens MANUAL', () => {
+    assert.deepEqual(B.batScreen(true, false, false).map(hex), ['44 52 30 41 42 46 01 00 00 00 00 00 00 00', '44 52 30 41 0d 04 00 02 00 00 00 00 00 00']);
+    /* In MANUAL already: MANUAL is not opened again, and a file that plays is stopped first. */
+    assert.deepEqual(B.batScreen(true, true, true).map(hex), ['44 52 10 41 00 08 00 00 00 00 00 00 00 00', '44 52 30 41 42 46 01 00 00 00 00 00 00 00']);
+    assert.deepEqual(B.batScreen(false, true, true).map(hex), ['44 52 30 41 42 46 00 00 00 00 00 00 00 00']);
+});
+
+test('a write that the browser refuses as already in progress is tried again, and another error is not', async () => {
+    const written = [];
+    let refusals = 2;
+    let message = 'GATT operation already in progress.';
+    const link = B.link({
+        writeFifo: (data) => {
+            if (refusals > 0) {
+                refusals -= 1;
+                return Promise.reject(new Error(message));
+            }
+            written.push(data);
+            return Promise.resolve();
+        },
+        writeCredits: () => Promise.resolve()
+    }, {}, { credits: false });
+    await link.send(B.batStatus());
+    assert.equal(written.length, 1);
+    refusals = 1;
+    message = 'GATT Server is disconnected.';
+    await assert.rejects(link.send(B.batStatus()), /disconnected/);
+    assert.equal(written.length, 1);
 });

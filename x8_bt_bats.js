@@ -15,7 +15,7 @@
    pixel, newest at the right. A charting library does not suit a scrolling raster. It is
    drawn only when columns arrive, and not while the page is hidden.
 
-   x8_bt_tab.js calls X8BluetoothBats.setUp once. Nothing here has run on an X8. */
+   x8_bt_tab.js calls X8BluetoothBats.setUp once. */
 (function () {
     const B = window.X8Bluetooth;
 

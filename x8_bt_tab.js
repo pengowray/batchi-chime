@@ -4,10 +4,10 @@
    x8_bt.js for the packets. setup.js calls X8BluetoothTab.setUp once, with the location
    and headphones code that this tab shares with the Tascam X8 tab.
 
-   Nothing here has been tried against an AK-BT1. The connection does what TASCAM's own
-   app does (x8_bt.js): flow control with credits, the app's 13 start-up requests in one
-   write, and no answer to the keep-alive. If the adapter turns out not to use flow control,
-   ?x8-no-credits in the page's address leaves it out.
+   The connection does what TASCAM's own app does (x8_bt.js): flow control with credits, the
+   app's 13 start-up requests in one write, and no answer to the keep-alive. It works with an
+   AK-BT1 from Chrome on Android and on Linux. ?x8-no-credits in the page's address leaves
+   the flow control out.
    Not known: whether the X8 is writing a take while its recording guide is open.
 
    ?fake-x8 in the address loads x8_bt_fake.js, a fake X8 for trying the tab in a browser. */
@@ -33,9 +33,11 @@
         over: 'OVER',
         levelRows: ['Inputs', 'Tracks'],
         /* The X8 gives the battery in eighths of full. */
-        battery: function (level) { return level <= 8 ? level + ' of 8' : level === 9 ? 'USB power' : '\u2013'; },
+        batteryLevel: function (level) { return 'Battery ' + level + ' of 8'; },
+        batteryLow: 'Low',
+        usbPower: 'USB power',
         build: function (build) { return 'bat firmware B' + build; },
-        codeInUse: function (digits) { return 'Code ' + digits.slice(0, 3) + ' ' + digits.slice(3) + ' in use'; },
+        codeInUse: 'Remote code in use',
         lockChecking: 'Checking whether the X8 needs its code\u2026',
         lockSending: 'Sending the remote code\u2026',
         lockNeedsCode: 'Enter this X8\u2019s remote code. It is on the X8\u2019s SETTINGS, Phone tab.',
@@ -46,9 +48,18 @@
         lockTime: 'Remote code not accepted. Connect again.',
         /* The tab's name for each of B.BUTTON that it has a button for. */
         buttonName: function (key) { return { HOME: 'STOP', PREVIOUS_MARK: 'PREV mark', NEXT_MARK: 'NEXT mark' }[key] || key; },
-        batChecking: 'Checking the X8’s bat firmware…',
-        batAbsent: 'Needs bat firmware B298 or later. This X8 has an older build, or TASCAM’s own firmware.',
-        batSilent: 'No answer from the X8 about its bat firmware. Asking again every 2 seconds.',
+        batDetector: 'BAT DETECTOR',
+        batPlayback: 'BAT PLAYBACK',
+        /* A pop-up on the X8's screen. The X8 sends only a kind and a number, such as
+           ERROR 33. The words here are the ones its screen showed. */
+        popup: function (text) {
+            const words = {
+                'ERROR 7': 'non supported', 'ERROR 33': 'no master track', 'CAUTION 12': 'No Armed Track',
+                'CONFIRM 1': 'turn on phantom power?'
+            }[text];
+            const question = text.indexOf('CONFIRM') === 0;
+            return 'Message on the X8\u2019s screen: ' + (words ? words + ' (' + text + ')' : text) + (question ? '. Answer it on the X8.' : '');
+        },
         screenClosed: 'BAT DETECTOR is not open on the X8: open it to use the bat commands.',
         mode: function (name) { return 'Listening mode ' + name; },
         locating: function (name) { return name + ': getting this device’s location…'; },
@@ -86,7 +97,11 @@
 
     const REPLY_WAIT_MS = 2000;
     const STATUS_EVERY_MS = 2000;
+    /* The X8 does not say when a caution closes, so its line goes after this long. */
+    const CAUTION_MS = 8000;
     const RESULT_POLL_MS = 500;
+    /* The bat firmware opens its screen half a second after MANUAL is open. */
+    const SCREEN_CHECK_MS = 800;
     const RESULT_WAIT_MS = 8000;
     /* The Tascam X8 tab's chime starts about 2 s after the press, which gives a location
        asked for at the press time to arrive. Here the command would go at once, so it
@@ -138,11 +153,13 @@
         let session = 0;
         /* unknown, present, absent (refused as unknown), silent (no answer) */
         let bat = 'unknown';
-        /* The box that shows the bat firmware's commands: kept for the next visit. */
-        const BAT_BOX_KEY = 'x8bt-bat-commands';
-        const batBox = element('bt-bat-on');
-        try { batBox.checked = localStorage.getItem(BAT_BOX_KEY) === '1'; } catch (error) { /* Private window. */ }
         let batStatus = null;
+        /* The app that the X8's settings name. BAT DETECTOR and BAT PLAYBACK run over MANUAL,
+           so the settings say MANUAL for them too. */
+        let appName = TEXT.none;
+        let popupTimer = null;
+        /* True while the X8's editor is open because the X8 asked for its code. */
+        let editorForCode = false;
         /* Whether the X8 has let this connection in. With its Remote code switch on, bat
            firmware B298 and later drops every packet until the Remote code has unlocked the
            connection. checking, needs-code, sending, wrong, silent, time, or open. */
@@ -211,8 +228,37 @@
             });
         }
 
+        function showApp() {
+            setText('bt-app', batStatus !== null && batStatus.screenOpen ? TEXT.batDetector
+                : batStatus !== null && batStatus.playbackOpen ? TEXT.batPlayback : appName);
+        }
+
+        /* The battery as an icon filled in eighths; null for a level not known. */
+        function showBattery(level) {
+            const known = level !== null && level <= 8;
+            const low = known && level <= 1;
+            const icon = element('bt-battery-icon');
+            icon.toggleAttribute('hidden', !known);
+            element('bt-battery').classList.toggle('low', low);
+            if (known) {
+                element('bt-battery-fill').setAttribute('width', String(level * 3));
+                icon.setAttribute('aria-label', TEXT.batteryLevel(level));
+                element('bt-battery').title = TEXT.batteryLevel(level);
+            } else {
+                element('bt-battery').removeAttribute('title');
+            }
+            setText('bt-battery-text', known ? (low ? TEXT.batteryLow : '') : level === 9 ? TEXT.usbPower : TEXT.none);
+        }
+
+        function showPopup(command, text) {
+            clearTimeout(popupTimer);
+            element('bt-popup').hidden = text === '';
+            setText('bt-popup', text === '' ? '' : TEXT.popup(text));
+            if (text !== '' && command === B.PAYLOAD.CAUTION) popupTimer = setTimeout(function () { showPopup(command, ''); }, CAUTION_MS);
+        }
+
         /* TASCAM's own settings (x8_bt_settings.js). */
-        const settings = window.X8BluetoothSettings.setUp(element('bt-settings'), send, function (name) { setText('bt-app', name); });
+        const settings = window.X8BluetoothSettings.setUp(element('bt-settings'), send, function (name) { appName = name; showApp(); });
 
         /* The files on the X8's card (x8_bt_files.js). */
         const files = window.X8BluetoothFiles.setUp(element('bt-files'), send);
@@ -232,7 +278,8 @@
             setText('bt-counter', TEXT.none);
             setText('bt-file', TEXT.none);
             setText('bt-remaining', TEXT.none);
-            setText('bt-battery', TEXT.none);
+            showBattery(null);
+            showPopup(0, '');
             setText('bt-button-status', '');
             element('bt-button-status').classList.remove('error');
             showLevels(null);
@@ -262,8 +309,9 @@
                 : lock === 'wrong' ? TEXT.lockWrong : lock === 'time' ? TEXT.lockTime : lock === 'silent' ? TEXT.lockSilent : '';
             lockNote.classList.toggle('error', lock === 'wrong' || lock === 'silent' || lock === 'time');
             lockNote.classList.toggle('quiet', lock === 'checking' || lock === 'sending');
-            /* The Remote code field is offered only when a code has to be typed. */
-            element('bt-lock').querySelector('.slot').hidden = lock !== 'needs-code' && lock !== 'wrong';
+            /* The Remote code is typed in the X8's editor, which opens by itself when the X8
+               asks for a code. This button opens it again after Done. */
+            element('bt-enter-code').hidden = (lock !== 'needs-code' && lock !== 'wrong') || shared.editor.isOpen();
             /* The field's own label and state follow: not optional, and a refused code is
                marked wrong, not in use. */
             const codeRow = element('x8-code-row');
@@ -277,17 +325,22 @@
             const code = selectedCode();
             const codeUsed = open && batStatus !== null && batStatus.codeNeeded && code !== null;
             element('bt-code-banner').hidden = !codeUsed;
-            if (codeUsed) setText('bt-code-banner-text', TEXT.codeInUse(code));
+            setText('bt-code-banner-text', TEXT.codeInUse);
 
-            /* The bat firmware's commands show only while their box is ticked. Without it
-               the tab is a remote for TASCAM's own firmware, and asks the X8 nothing about
-               bat firmware. */
-            const wanted = batBox.checked;
-            const present = wanted && bat === 'present';
+            /* The bat commands show on an X8 that answers the bat status request. On any
+               other X8 the tab is a remote for TASCAM's own firmware. */
+            const present = bat === 'present';
             element('bt-bat').hidden = !present;
             setText('bt-build', present ? TEXT.build(batStatus.build) : '');
-            const note = !wanted ? '' : bat === 'unknown' ? TEXT.batChecking : bat === 'absent' ? TEXT.batAbsent : bat === 'silent' ? TEXT.batSilent
-                : !batStatus.screenOpen ? TEXT.screenClosed : '';
+            showApp();
+            /* BAT DETECTOR or MANUAL: the one open on the X8 is marked. */
+            element('bt-screens').hidden = !present || batStatus.build < B.SCREEN_BUILD;
+            section.querySelectorAll('[data-screen]').forEach(function (screenButton) {
+                const open = present && (screenButton.dataset.screen === '1' ? batStatus.screenOpen
+                    : !batStatus.screenOpen && !batStatus.playbackOpen && appName === 'MANUAL');
+                screenButton.setAttribute('aria-pressed', String(open));
+            });
+            const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
             element('bt-bat-note').hidden = note === '';
             setText('bt-bat-note', note);
             section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) { command.disabled = busy; });
@@ -300,11 +353,10 @@
 
         /* Tells the X8 what to send of detections and the waterfall, whenever that differs
            from what it was last told on this connection: after connecting or unlocking,
-           when a box changes, and neither when Bat firmware commands is unticked. A new
-           connection starts with both off on the X8. */
+           and when a box changes. A new connection starts with both off on the X8. */
         function askForStream() {
             if (linkState !== 'connected' || lock !== 'open' || bat !== 'present' || streamRefused) return;
-            const wanted = batBox.checked ? bats.wanted() : { detections: false, waterfall: false };
+            const wanted = bats.wanted();
             const bits = (wanted.detections ? 1 : 0) | (wanted.waterfall ? 2 : 0);
             if (bits === streamBits) return;
             streamBits = bits;
@@ -374,7 +426,9 @@
             } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.FILE) {
                 files.packet(parsed);
             } else if (parsed.type === 'battery') {
-                setText('bt-battery', TEXT.battery(parsed.level));
+                showBattery(parsed.level);
+            } else if (parsed.type === 'popup') {
+                showPopup(parsed.command, parsed.text);
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
                 batStatus = parsed;
@@ -432,12 +486,24 @@
             start(mine);
         }
 
+        /* Opens the X8's editor at its Remote code. The keyboard of a phone would cover the
+           page, so only a computer gets the cursor in the field. */
+        function askForCode() {
+            if (!devices.selected()) devices.add();
+            if (!shared.editor.isOpen()) {
+                editorForCode = true;
+                shared.editor.set(true);
+            }
+            if (window.matchMedia('(pointer: fine)').matches) element('x8-code').focus();
+            show();
+        }
+
         /* Sends the selected X8's code, in a write of its own. */
         async function unlock(mine) {
             const code = selectedCode();
             if (code === null) {
                 lock = 'needs-code';
-                show();
+                askForCode();
                 return;
             }
             lock = 'sending';
@@ -455,7 +521,8 @@
                 }
                 if (reply === null || reply.result === B.UNLOCK.WRONG_CODE) {
                     lock = reply === null ? 'silent' : 'wrong';
-                    show();
+                    if (lock === 'wrong') askForCode();
+                    else show();
                     return;
                 }
                 /* The time was not later than the last unlock's: once more, a second on. */
@@ -469,13 +536,15 @@
         /* The X8 has let the connection in, or has no lock. */
         function start(mine) {
             lock = 'open';
+            /* The code was accepted, so its digits leave the screen. */
+            if (editorForCode) shared.editor.set(false);
             show();
             /* The same first requests as TASCAM's app, in one write. */
             send(B.startUpRequests()).catch(function () {});
             /* Keeps the listening mode, the BAT DETECTOR note and the code's line current.
                A command asks for the status itself while it waits for its result. */
             statusTimer = setInterval(function () {
-                if (busy || bat === 'absent' || !batBox.checked) return;
+                if (busy || bat === 'absent') return;
                 if (bat === 'present') send(B.batStatus()).catch(function () {});
                 else checkBat(mine);
             }, STATUS_EVERY_MS);
@@ -603,13 +672,23 @@
 
         /* Start-up */
 
-        batBox.addEventListener('change', function () {
-            try { localStorage.setItem(BAT_BOX_KEY, batBox.checked ? '1' : '0'); } catch (error) { /* Private window. */ }
-            if (batBox.checked && linkState === 'connected' && bat !== 'present') {
-                bat = 'unknown';
-                checkBat(session);
-            }
+        element('bt-enter-code').addEventListener('click', askForCode);
+        shared.editor.onChange(function () {
+            if (!shared.editor.isOpen()) editorForCode = false;
             show();
+        });
+        /* The mark moves when the X8 answers the next status request. */
+        section.querySelectorAll('[data-screen]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                const name = button.textContent;
+                shared.showStatus(panel, '');
+                const playing = ['playing', 'paused', 'search-forward', 'search-back'].indexOf(element('bt-transport').dataset.state) >= 0;
+                send(B.batScreen(button.dataset.screen === '1', appName === 'MANUAL', playing)).then(function () {
+                    return delay(SCREEN_CHECK_MS);
+                }).then(function () {
+                    return send(B.batStatus());
+                }).catch(function () { shared.showStatus(panel, TEXT.notSent(name), true); });
+            });
         });
 
         element('bt-connect').addEventListener('click', function () {

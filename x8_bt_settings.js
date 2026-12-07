@@ -13,7 +13,8 @@
    - a refusal, or no packet within the wait, leaves the X8's value showing, with a line
      under the control saying which.
 
-   x8_bt_tab.js calls X8BluetoothSettings.setUp once. Nothing here has run on an X8. */
+   x8_bt_tab.js calls X8BluetoothSettings.setUp once. Most of the settings have been
+   changed on a real X8 from this page's packets. */
 (function () {
     const B = window.X8Bluetooth;
 
@@ -38,6 +39,8 @@
         },
         /* Under the MIXER group's name: the one fact about LEVEL's numbers that is known. */
         mixerScale: 'LEVEL is 0 to 127. 97 is 0 dB.',
+        reset: function (value) { return 'Set to ' + value; },
+        resetSlider: function (value) { return 'Double-click: set to ' + value; },
         setClock: 'Set from this device\u2019s clock',
         /* PAN as the X8 shows it: L20 to C to R20. */
         pan: function (value) { return value === 20 ? 'C' : value < 20 ? 'L' + (20 - value) : 'R' + (value - 20); },
@@ -67,6 +70,8 @@
     function setUp(container, send, showApp) {
         /* The X8's values, by 'key:index'. */
         const values = {};
+        /* The tracks that are stereo linked, by the same ids. */
+        const linked = {};
         let gains = null;
         let limits = null;
         /* Changes asked for and not yet answered, by the same ids, and 'gains'. */
@@ -213,7 +218,18 @@
             return select;
         }
 
-        /* A number: a slider at the X8's value, with the value beside it. Letting go asks
+        /* The value that a double-click on the slider sets. A stereo linked pair at the centre
+           goes back to L20 and R20, so that a second double-click gives the pair its stereo
+           again. */
+        function resetValue(setting, index) {
+            const id = idOf(setting, index);
+            if (setting.format === 'pan' && linked[id] && values[id] === setting.reset) return setting.range[index % 2];
+            return setting.reset;
+        }
+
+        /* A number: a slider at the X8's value, with the value beside it. A setting with
+           `reset` has a mark on the slider there; a double-click on the slider or a press on
+           the value sets it. Letting go asks
            for the change, and the slider goes back to the X8's value until the X8 answers. */
         function slider(setting, index) {
             const id = idOf(setting, index);
@@ -223,7 +239,25 @@
             input.min = String(setting.range[0]);
             input.max = String(setting.range[1]);
             input.setAttribute('aria-label', nameOf(setting, index));
-            const value = make('span', 'slider-value');
+            const resets = setting.reset !== undefined;
+            const value = make(resets ? 'button' : 'span', 'slider-value');
+            if (resets) {
+                value.type = 'button';
+                const mark = make('datalist');
+                mark.id = 'bt-reset-' + setting.key + '-' + index;
+                mark.append(new Option('', String(setting.reset)));
+                input.setAttribute('list', mark.id);
+                box.append(mark);
+                const reset = function () {
+                    dragging = false;
+                    const wanted = resetValue(setting, index);
+                    if (values[id] === undefined) return;
+                    if (wanted !== values[id] || waiting[id]) ask(setting, index, wanted);
+                    else redraw(id);
+                };
+                input.addEventListener('dblclick', reset);
+                value.addEventListener('click', reset);
+            }
             let dragging = false;
             input.addEventListener('input', function () {
                 dragging = true;
@@ -243,6 +277,14 @@
                 if (dragging) return;
                 input.value = known ? String(values[id]) : String(setting.range[0]);
                 value.textContent = known ? valueText(setting, values[id]) : TEXT.none;
+                if (resets) {
+                    const wanted = resetValue(setting, index);
+                    value.disabled = !known || wanted === values[id];
+                    const hint = known && wanted !== values[id] ? TEXT.reset(valueText(setting, wanted)) : '';
+                    value.title = hint;
+                    input.title = hint === '' ? '' : TEXT.resetSlider(valueText(setting, wanted));
+                    value.setAttribute('aria-label', nameOf(setting, index) + ' ' + value.textContent + (hint === '' ? '' : '. ' + hint));
+                }
                 value.classList.remove('asked');
                 box.setAttribute('aria-busy', String(Boolean(waiting[id])));
             };
@@ -412,6 +454,7 @@
                 if (!found) return;
                 const id = idOf(found.setting, found.index);
                 values[id] = found.value;
+                linked[id] = found.linked;
                 if (waiting[id]) endWait(id, '');
                 if (found.setting.key === 'app' || found.setting.key === 'fileFormat') redrawAll();
                 else redraw(id);
