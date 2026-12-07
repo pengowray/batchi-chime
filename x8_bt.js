@@ -751,11 +751,13 @@
         return { open: open, send: send, receive: receive, credits: credits, close: close };
     }
 
-    const KNOWN_DEVICE_WAIT_MS = 5000;
+    /* An X8 took 5.0 s to connect to Chrome on Linux (2026-12-07), so the limit is well over that. */
+    const KNOWN_CONNECT_WAIT_MS = 15000;
+    const ADVERTISEMENT_WAIT_MS = 5000;
 
     function within(ms, promise) {
         return Promise.race([promise, new Promise(function (resolve, reject) {
-            setTimeout(function () { reject(new Error('Timed out.')); }, ms);
+            setTimeout(function () { const error = new Error('Timed out.'); error.timedOut = true; reject(error); }, ms);
         })]);
     }
 
@@ -765,7 +767,7 @@
         const heard = new Promise(function (resolve) {
             device.addEventListener('advertisementreceived', resolve, { once: true });
         });
-        return within(KNOWN_DEVICE_WAIT_MS, device.watchAdvertisements({ signal: stop.signal }).then(function () { return heard; }))
+        return within(ADVERTISEMENT_WAIT_MS, device.watchAdvertisements({ signal: stop.signal }).then(function () { return heard; }))
             .finally(function () { stop.abort(); });
     }
 
@@ -773,7 +775,7 @@
        chooser. Returns { device, server }, or null when the browser cannot list its devices
        (navigator.bluetooth.getDevices), no longer has this one, or cannot reach it. Some
        versions of Chrome connect to a remembered device only after an advertisement from
-       it, so that is tried second. */
+       it, so that is tried second when the browser refuses the first try. */
     async function connectKnown(deviceId) {
         const bluetooth = root.navigator.bluetooth;
         if (!deviceId || !bluetooth.getDevices) return null;
@@ -782,12 +784,15 @@
             const device = devices.find(function (known) { return known.id === deviceId; });
             if (!device) return null;
             try {
-                return { device: device, server: await within(KNOWN_DEVICE_WAIT_MS, device.gatt.connect()) };
+                return { device: device, server: await within(KNOWN_CONNECT_WAIT_MS, device.gatt.connect()) };
             } catch (error) {
-                if (!device.watchAdvertisements) return null;
+                /* After the whole wait an advertisement is not expected either. The browser may
+                   still be connecting, so that is stopped. */
+                if (error.timedOut) device.gatt.disconnect();
+                if (error.timedOut || !device.watchAdvertisements) return null;
             }
             await seen(device);
-            return { device: device, server: await within(KNOWN_DEVICE_WAIT_MS, device.gatt.connect()) };
+            return { device: device, server: await within(KNOWN_CONNECT_WAIT_MS, device.gatt.connect()) };
         } catch (error) {
             return null;
         }
