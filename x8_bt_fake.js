@@ -73,6 +73,10 @@
         /* Every memory read: [address, length]. `refuseReads` answers them without bytes. */
         reads: [],
         refuseReads: false,
+        /* Reads to leave without an answer, as the X8 does while a take's files close. */
+        dropReads: 0,
+        /* How long after a test its log is there. */
+        logDelayMs: 0,
         /* What the page asked the X8 to send, each time: 1 detections, 2 the waterfall. */
         streamAsked: [],
         /* Columns of the waterfall to lose, once. */
@@ -600,8 +604,10 @@
             clearInterval(testTimer);
             fake.test.running = false;
             if (fake.test.done === 0) return;
-            fake.test.logs = (fake.test.logs + 1) & 0xff;
-            fake.test.length = TEST_LOG.length;
+            timers.push(setTimeout(function () {
+                fake.test.logs = (fake.test.logs + 1) & 0xff;
+                fake.test.length = TEST_LOG.length;
+            }, fake.logDelayMs));
         }
         function later(bytes, number, packetKind) {
             const test = fake.test;
@@ -632,6 +638,10 @@
                 const address = new DataView(Uint8Array.from(bytes).buffer).getUint32(6);
                 const length = Math.min(B.READ_BYTES, bytes[10] << 8 | bytes[11]) & ~3;
                 fake.reads.push([address, length]);
+                if (fake.dropReads > 0) {
+                    fake.dropReads -= 1;
+                    return;
+                }
                 const payload = [];
                 if (!fake.refuseReads && address % 4 === 0 && address >= B.CPU_LOG) {
                     for (let i = 0; i < length; i += 1) payload.push(TEST_LOG.charCodeAt(address - B.CPU_LOG - LOG_AT + i) || 0);

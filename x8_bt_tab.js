@@ -761,6 +761,11 @@
             else show();
         });
 
+        /* For tests from the browser's console, with the packets of x8_bt.js. For example, the
+           first bytes of the X8's memory: await X8BluetoothTab.request(X8Bluetooth.readMemory(
+           0x80000000, 16), function (parsed) { return parsed.type === 'memory'; }, 2000) */
+        window.X8BluetoothTab.request = request;
+
         showSupport();
         clearLive();
         show();

@@ -28,7 +28,7 @@
         Sound: [
             [N.MUTE_WHILE_RECORDING, 'Mute while recording', 'Sound keeps playing during a take', 'No sound plays during a take. Uses less CPU'],
             [N.SPEAKER, 'Speaker', 'Sound plays through headphones only', 'Plays when no headphones are plugged in'],
-            [N.TUNE_COMB, 'Tune COMB with the wheel', 'Covers all frequencies from Lowest bat call up', 'Plays calls near 3 frequencies, 30 kHz apart']
+            [N.OLDER_COMB, 'Older COMB (3 frequencies)', 'COMB covers all frequencies from Lowest bat call up', 'Tuned with the wheel. Frequencies are 30 kHz apart']
         ],
         Detect: [
             [N.MARK_BATS, 'Bat calls', 'Similar calls repeated several times a second'],
@@ -111,6 +111,10 @@
     /* While the test runs: seldom, because each answer uses the X8's CPU time. */
     const TEST_EVERY_MS = 4000;
     const READ_TRIES = 3;
+    /* After a test that recorded, the X8 answers nothing while the take's files close. */
+    const FIRST_READ_TRIES = 10;
+    /* How many times to ask for the log of a test that has ended. */
+    const LOG_TRIES = 5;
 
     function make(tag, className, text) {
         const node = document.createElement(tag);
@@ -331,8 +335,8 @@
         });
         draws.push(function () {
             Object.keys(modeBoxes).forEach(function (mode) {
-                /* COMB has a tuning only with Tune COMB with the wheel on. */
-                modeBoxes[mode].hidden = values === null || !open() || status.mode !== Number(mode) || (mode === '2' && values[N.TUNE_COMB] !== 1);
+                /* Only the older COMB has a tuning. */
+                modeBoxes[mode].hidden = values === null || !open() || status.mode !== Number(mode) || (mode === '2' && values[N.OLDER_COMB] !== 1);
             });
         });
 
@@ -434,9 +438,10 @@
             const mine = session;
             let silent = 0;
             let last = null;
+            let logTries = LOG_TRIES;
             let early = before !== null ? 3 : 0;
             for (;;) {
-                await delay(early > 0 ? 700 : TEST_EVERY_MS);
+                await delay(early > 0 || logTries < LOG_TRIES ? 700 : TEST_EVERY_MS);
                 if (mine !== session) return;
                 const state = await askTest();
                 if (mine !== session) return;
@@ -451,6 +456,12 @@
                     continue;
                 }
                 early = 0;
+                /* The test has ended and its log is not there yet. A test stopped in its first
+                   measurement has none. */
+                if (!state.running && last !== null && state.logs === last.logs && last.done > 0 && logTries > 0) {
+                    logTries -= 1;
+                    continue;
+                }
                 if (!state.running) {
                     following = false;
                     bar.hidden = true;
@@ -478,6 +489,7 @@
             }
             const mine = session;
             readingLog = true;
+            say(TEXT.reading(0));
             draw();
             /* Reads are in whole words, so this starts up to 3 bytes early and ends up to 3 late. */
             const from = B.CPU_LOG + state.logStart;
@@ -489,7 +501,7 @@
                 const address = first + bytes.length;
                 const length = Math.min(B.READ_BYTES, Math.ceil((end - address) / 4) * 4);
                 let part = null;
-                for (let tries = 0; tries < READ_TRIES && part === null; tries += 1) {
+                for (let tries = 0; tries < (bytes.length === 0 ? FIRST_READ_TRIES : READ_TRIES) && part === null; tries += 1) {
                     part = await request(B.readMemory(address, length), function (parsed) {
                         return (parsed.type === 'memory' && parsed.address === address) || (parsed.type === 'refused' && parsed.number === B.BAT.READ);
                     }, REPLY_WAIT_MS);
