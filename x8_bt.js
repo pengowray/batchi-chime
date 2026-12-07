@@ -47,13 +47,15 @@
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
     const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246,
-        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a };
+        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c };
     /* The first build that answers BAT.SCREEN. From this build PLAY over Bluetooth plays or
        pauses the current file in MANUAL; in earlier builds it swaps between BAT DETECTOR's
        screen and MANUAL's, as the X8's own PLAY button does. */
     const SCREEN_BUILD = 301;
     /* The first build that answers BAT.SETTINGS, CPU_TEST and READ. */
     const SETTINGS_BUILD = 303;
+    /* The first build that answers BAT.TOUCH and PICTURE. */
+    const PICTURE_BUILD = 305;
     /* BAT DETECTOR's settings, by the numbers of BAT.SETTINGS. Those below 32 are switches. */
     const BAT_SETTING = {
         MIX_FILE: 0, GUANO: 1, PAUSE_WITH_REC: 2, MUTE_WHILE_RECORDING: 3, SPEAKER: 4, BATTERIES_ON_WEAK_USB: 5,
@@ -75,6 +77,9 @@
     const WATERFALL = 0xb0;
     /* The payload-class command of an answer to BAT.READ. */
     const MEMORY = 0xb1;
+    /* The payload-class command of an answer to BAT.PICTURE, and the screen's size. */
+    const SCREEN_PICTURE = 0xb2;
+    const SCREEN = { WIDTH: 320, HEIGHT: 480 };
     /* The X8's answers to an unlock. TIME_NOT_LATER: the unlock's time was not after the
        last accepted unlock's, so it is sent again with the time now. */
     const UNLOCK = { WRONG_CODE: 0, UNLOCKED: 1, TIME_NOT_LATER: 2, NO_CODE_NEEDED: 3 };
@@ -530,6 +535,49 @@
             [(address >>> 24) & 0xff, (address >>> 16) & 0xff, (address >>> 8) & 0xff, address & 0xff], u16(length)));
     }
 
+    /* A finger at x, y on the X8's screen, or lifted there. The X8 takes these two packets only
+       with its remote code in use. */
+    function touch(x, y, down) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.TOUCH).concat([down ? 1 : 0, 0], u16(x), u16(y)));
+    }
+
+    /* Asks for the screen's pixels from the pixel `first` on, counted in rows from the top, in up
+       to `packets` 'picture' packets (1 to 8). */
+    function picture(first, packets) {
+        return packet(CLASS.SETTING, KIND.GET, u16(BAT.PICTURE).concat(u16(first >>> 16), u16(first & 0xffff), u16(packets)));
+    }
+
+    /* The pixels of a 'picture' packet, as RGB565. A run's first byte has its length in the low
+       5 bits (0: the length is in 2 bytes of its own) and, in the high 3 bits, its colour's place
+       in the table of the latest 7 colours (7: a new colour in 2 bytes). */
+    function unpackPixels(payload, count) {
+        const pixels = new Uint16Array(count);
+        const table = [];
+        let at = 0;
+        let filled = 0;
+        while (at < payload.length && filled < count) {
+            const head = payload[at++];
+            const place = head >> 5;
+            let colour;
+            if (place === 7) {
+                colour = payload[at] | payload[at + 1] << 8;
+                at += 2;
+            } else {
+                colour = table.splice(place, 1)[0];
+            }
+            table.unshift(colour);
+            table.length = Math.min(table.length, 7);
+            let run = head & 31;
+            if (run === 0) {
+                run = payload[at] | payload[at + 1] << 8;
+                at += 2;
+            }
+            pixels.fill(colour, filled, filled + run);
+            filled += run;
+        }
+        return pixels;
+    }
+
     /* Low byte first, as TASCAM's app reads it. */
     function utf16(bytes) {
         let text = '';
@@ -715,6 +763,8 @@
             }
             /* No bytes: the X8 does not let this connection read there. */
             if (command === MEMORY) return { type: 'memory', address: readU32(bytes, 6), bytes: payload };
+            /* `more`: another packet of the same answer follows. */
+            if (command === SCREEN_PICTURE) return { type: 'picture', first: readU32(bytes, 6), pixels: unpackPixels(payload, readU16(bytes, 10)), more: bytes[5] === 1 };
             return { type: 'payload', command: command, payload: payload };
         }
         return { type: 'other', bytes: bytes };
@@ -974,6 +1024,7 @@
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
+        PICTURE_BUILD: PICTURE_BUILD, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
         CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,
         BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,

@@ -616,3 +616,17 @@ test('the CPU test: start, stop, its state, and reading its log', () => {
     assert.equal(hex(memory.bytes), '43 50 55 20');
     assert.equal(B.parse(bytes('44 52 f0 20 b1 00 87 ef b0 04 00 00 00 00')).bytes.length, 0);
 });
+
+test('touches and pictures of the screen', () => {
+    assert.equal(hex(B.touch(319, 479, true)), '44 52 30 41 42 4b 01 00 01 3f 01 df 00 00');
+    assert.equal(hex(B.touch(3, 4, false)), '44 52 30 41 42 4b 00 00 00 03 00 04 00 00');
+    assert.equal(hex(B.picture(153599, 8)), '44 52 30 42 42 4c 00 02 57 ff 00 08 00 00');
+    // The same payload as in the firmware's test (oversample-tascam-firmware, link_picture.rs).
+    const payload = [0xe3, 0x00, 0xf8, 0xe0, 0x1f, 0x00, 40, 0, 0x20, 32, 0, 0xe1, 0xe0, 0x07];
+    const parsed = B.parse(Uint8Array.from([0x44, 0x52, 0xf0, 0x20, 0xb2, 1, 0, 1, 0, 5, 0, 76, 0, payload.length, ...payload]));
+    assert.equal(parsed.type, 'picture');
+    assert.equal(parsed.first, 65541);
+    assert.equal(parsed.more, true);
+    const runs = [[3, 0xf800], [40, 0x001f], [32, 0xf800], [1, 0x07e0]].flatMap(([run, colour]) => Array(run).fill(colour));
+    assert.deepEqual(Array.from(parsed.pixels), runs);
+});

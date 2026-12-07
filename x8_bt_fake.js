@@ -3,7 +3,7 @@
 /* A fake X8 for trying the X8 Bluetooth tab in a browser with no AK-BT1. The page loads
    this file only when its address has ?fake-x8, so the published page never runs it.
 
-     ?fake-x8              an X8 with bat firmware B303
+     ?fake-x8              an X8 with bat firmware B305
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -25,7 +25,10 @@
 
     const fake = {
         firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
-        build: 303,
+        build: 305,
+        /* Touches from the page, as [x, y, down], and how many packets of pictures to lose. */
+        touches: [],
+        dropPictures: 0,
         screenOpen: true,
         mode: 1,
         /* The result code for the next bat command, in place of the fake's own choice. */
@@ -526,7 +529,7 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.READ) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.PICTURE) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STREAM) {
@@ -539,6 +542,12 @@
                     if (fake.build < B.SCREEN_BUILD) { refuse(bytes, 0xa5); return; }
                     fake.screenOpen = bytes[6] === 1;
                     toPage(from(B.CLASS.SETTING, [0x42, 0x46, bytes[6]]));
+                    return;
+                }
+                if (number === B.BAT.TOUCH || number === B.BAT.PICTURE) {
+                    if (fake.build < B.PICTURE_BUILD || fake.code === null) refuse(bytes, 0xa5);
+                    else if (number === B.BAT.TOUCH) touched(bytes);
+                    else sendPicture(new DataView(Uint8Array.from(bytes).buffer).getUint32(6), bytes[11]);
                     return;
                 }
                 if (number >= B.BAT.SETTINGS) {
@@ -647,6 +656,46 @@
                     for (let i = 0; i < length; i += 1) payload.push(TEST_LOG.charCodeAt(address - B.CPU_LOG - LOG_AT + i) || 0);
                 }
                 toPage(from(B.CLASS.PAYLOAD, [B.MEMORY, 0].concat(u32(address), [0, 0, 0, payload.length])), payload);
+            }
+        }
+
+        function touched(bytes) {
+            fake.touches.push([bytes[8] << 8 | bytes[9], bytes[10] << 8 | bytes[11], bytes[6] === 1]);
+            const reply = Uint8Array.from(bytes.slice(0, B.PACKET_LENGTH));
+            reply[3] = B.KIND.FROM_X8;
+            toPage(reply);
+        }
+        /* A made-up screen: a title bar, buttons, noise as in a waterfall, and a square where the
+           last touch was. */
+        function screenPixel(i) {
+            const x = i % B.SCREEN.WIDTH;
+            const y = Math.floor(i / B.SCREEN.WIDTH);
+            const last = fake.touches[fake.touches.length - 1];
+            if (last && Math.abs(x - last[0]) < 6 && Math.abs(y - last[1]) < 6) return 0xffe0;
+            if (y < 30) return 0x3132;
+            if (y > 400) return x % 80 > 4 && y > 410 && y < 470 ? 0x4208 : 0;
+            return y > 60 && y < 300 ? (x * 7919 + y * 104729) % 97 % 6 * 0x0841 : 0;
+        }
+        /* Answers as the X8 does, with runs of up to 31 pixels and the colour in every run. The
+           packets are 10 ms apart, which leaves the page time to grant credits. */
+        async function sendPicture(first, packets) {
+            let at = first;
+            for (let left = packets - 1; left >= 0; left -= 1) {
+                const start = at;
+                const payload = [];
+                const end = Math.min(B.SCREEN.WIDTH * B.SCREEN.HEIGHT, first + 32768);
+                while (at < end && payload.length + 3 <= B.READ_BYTES) {
+                    const colour = screenPixel(at);
+                    let run = 1;
+                    while (run < 31 && at + run < end && screenPixel(at + run) === colour) run += 1;
+                    payload.push(0xe0 | run, colour & 0xff, colour >> 8);
+                    at += run;
+                }
+                const more = left > 0 && at < end;
+                if (fake.dropPictures > 0) fake.dropPictures -= 1;
+                else toPage(from(B.CLASS.PAYLOAD, [B.SCREEN_PICTURE, more ? 1 : 0].concat(u32(start), [at - start >> 8, at - start & 0xff, 0, payload.length])), payload);
+                if (!more) return;
+                await new Promise(function (resolve) { setTimeout(resolve, 10); });
             }
         }
 

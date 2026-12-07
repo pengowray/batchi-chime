@@ -364,6 +364,15 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .clock-value { text-align: right; font-variant-numeric: tabular-nums; }
 .menu > .plain { margin: 0 0 12px; }
 
+/* The X8's screen on the X8 Bluetooth tab, at its own size in pixels. A finger on it goes to the
+   X8, so it does not scroll the page: the margins beside it do. */
+.x8-screen canvas { display: block; width: 320px; max-width: 100%; margin: 0 auto 12px; background: #000; outline: 1px solid var(--line); cursor: pointer; touch-action: none; }
+.x8-screen canvas.locked { opacity: .5; cursor: default; }
+.screen-bar { display: flex; align-items: center; gap: 12px; }
+.screen-bar .plain { margin: 0 0 12px; }
+.screen-bar .hint { font-variant-numeric: tabular-nums; }
+.screen-bar .hint.error { color: var(--rec); font-weight: 600; }
+
 /* BROWSE on the X8 Bluetooth tab: the files of the X8's current folder. A row is the name,
    which opens a folder or makes a file the current one, then Delete for a file that is not
    protected. The current file has the accent outline of a chosen option. */

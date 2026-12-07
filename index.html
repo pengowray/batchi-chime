@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=24">
+<link rel="stylesheet" href="setup.css?v=25">
 </head>
 <body>
 <main>
@@ -193,6 +193,7 @@
         <h3 id="bt-levels-label">Levels</h3>
         <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
 
+        <div id="bt-screen" hidden></div>
         <div id="bt-files"></div>
         <div id="bt-bat-settings" hidden></div>
         <div id="bt-settings"></div>
@@ -206,6 +207,7 @@
           <li>X8 buttons: REC, STOP, PLAY and MARK work with any X8 firmware. STOP presses the X8&rsquo;s HOME button.</li>
           <li>Bat commands: shown on an X8 with bat firmware B298 or later. They work while BAT DETECTOR is open on the X8.</li>
           <li>Bat settings, tuning and the CPU test: shown on an X8 with bat firmware B303 or later.</li>
+          <li>X8 screen: shown on an X8 with bat firmware B305 or later. Needs the X8&rsquo;s Remote code switch on.</li>
           <li>PLAY: plays the current file on TASCAM&rsquo;s firmware, and on bat firmware B301 or later. On B298 to B300, PLAY in BAT DETECTOR switches between BAT DETECTOR and MANUAL.</li>
           <li>Sliders: double-click a slider to set LEVEL to 0&nbsp;dB, PAN to the centre, or a metronome setting to its default. On a phone, double-tap the slider or tap the number beside it.</li>
           <li>Remote code: needed while the X8&rsquo;s Remote code switch is on. Press Edit to enter it. The page sends it once, when it connects. Before B298 the X8 calls it Phone code.</li>
@@ -328,12 +330,13 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=3"></script>
-<script src="x8_bt.js?v=18"></script>
+<script src="x8_bt.js?v=19"></script>
 <script src="x8_bt_settings.js?v=5"></script>
 <script src="x8_bt_files.js?v=3"></script>
 <script src="x8_bt_bats.js?v=2"></script>
 <script src="x8_bt_bat_settings.js?v=1"></script>
-<script src="x8_bt_tab.js?v=16"></script>
+<script src="x8_bt_screen.js?v=1"></script>
+<script src="x8_bt_tab.js?v=17"></script>
 <script src="setup.js?v=20"></script>
 </body>
 </html>

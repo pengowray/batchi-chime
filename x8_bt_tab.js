@@ -276,8 +276,12 @@
            runs nothing else is asked of the X8. */
         const batSettings = window.X8BluetoothBatSettings.setUp(element('bt-tuning'), element('bt-bat-settings'), request, function () { show(); });
 
+        /* A picture of the X8's screen, and touches on it (x8_bt_screen.js). */
+        const screen = window.X8BluetoothScreen.setUp(element('bt-screen'), request, send);
+
         function clearLive() {
             bats.reset();
+            screen.reset();
             settings.reset();
             batSettings.reset();
             files.reset();
@@ -342,6 +346,7 @@
             element('bt-bat').hidden = !present;
             setText('bt-build', present ? TEXT.build(batStatus.build) : '');
             showApp();
+            screen.show(open && present ? batStatus : null, batSettings.testing());
             /* BAT DETECTOR or MANUAL: the one open on the X8 is marked. */
             element('bt-screens').hidden = !present || batStatus.build < B.SCREEN_BUILD;
             section.querySelectorAll('[data-screen]').forEach(function (screenButton) {

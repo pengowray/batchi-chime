@@ -27,7 +27,7 @@ The page is published with GitHub Pages from `main`; `CNAME` gives it the addres
 
 `audiomothchime.js` and `audiomothchime_connector.js` are unmodified copies of Open Acoustic Devices' MIT-licensed library (`LICENSE-audiomoth.txt`).
 
-`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, `x8_bt_files.js` its BROWSE group, `x8_bt_bats.js` its bat detections and waterfall, `x8_bt_bat_settings.js` BAT DETECTOR's own settings, its tuning and its CPU test, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
+`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, `x8_bt_files.js` its BROWSE group, `x8_bt_bats.js` its bat detections and waterfall, `x8_bt_bat_settings.js` BAT DETECTOR's own settings, its tuning and its CPU test, `x8_bt_screen.js` the picture of the X8's screen and touches on it, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
 
 The chirp encoder has not been tried on a real PippyG. To test it:
 
