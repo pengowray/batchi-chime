@@ -34,7 +34,7 @@
             [N.MARK_BATS, 'Bat calls', 'Similar calls repeated several times a second'],
             [N.MARK_TONES, 'Steady tones', '150 ms or longer, like a rat’s 22 kHz alarm call'],
             [N.MARK_AUDIBLE, 'Audible sounds', 'Also loud at 2 to 12 kHz, like birds and voices'],
-            [N.MARK_CLICKS, 'Clicks and rustles', 'Like handling noise']
+            [N.MARK_CLICKS, 'Clicks and rustles', 'Such as handling noise']
         ],
         Record: [
             [N.MIX_FILE, 'MIX file', 'Overrides REC READY: no MIX file for BAT DETECTOR', 'MIX file is saved when MASTER REC READY is on in MANUAL'],
@@ -45,7 +45,7 @@
             [N.LATER_LOW_GAIN, 'High gain up to -1 dBFS', 'Low gain starts at -3 dBFS', 'Low gain starts at -1 dBFS. More risk of clipping']
         ],
         Phone: [
-            [N.PHONE_REMOTE, 'Phone remote (experimental)', 'The X8 does not listen for phone chimes', 'Phone chimes set the clock, start or stop recording, and change the listening mode'],
+            [N.PHONE_REMOTE, 'Phone remote (experimental)', 'The X8 ignores chimes from the phone. Bluetooth still works', 'Phone chimes set the clock, start or stop recording, and change the listening mode'],
             [N.CLOCK_FROM_CHIMES, 'Set clock from all chimes', 'Only the phone’s “Set X8 clock” sets the clock', 'Start, Stop and mode chimes also set the clock'],
             [N.REMOTE_CODE, 'Remote code', 'The X8 obeys commands from any phone', 'Phone commands need a code']
         ],
@@ -59,8 +59,8 @@
     const TEXT = {
         heading: 'Bat settings',
         none: '–',
-        closed: 'Open BAT DETECTOR on the X8 to change these.',
-        testing: 'These can be changed when the CPU test has ended.',
+        closed: 'Bat settings need BAT DETECTOR open on the X8.',
+        testing: 'Bat settings are locked until the CPU test ends.',
         listenTo: 'Listen to',
         autoVolume: 'Auto volume',
         autoVolumes: ['Off', 'On', 'Bats only'],
@@ -68,7 +68,7 @@
         lowest: 'Lowest bat call, kHz',
         lowestHelp: 'Sounds peaking below this are not counted as bat calls',
         mark: 'Sounds to mark',
-        codeOnX8: 'Changed on the X8 only',
+        codeOnX8: 'Can only be changed on the X8',
         hetTuning: 'HET tuning',
         combTuning: 'COMB tuning',
         fdDivision: 'FD: divide frequency by',
@@ -89,8 +89,8 @@
         cpuTestHelp: 'Runs every listening mode with Auto volume off and on, 8 s each. Lists CPU load and lost input.',
         calls: 'Add synthetic bat calls',
         callsHelp: '10 a second. Heard in headphones. Not recorded',
-        record: 'Repeat while recording',
-        recordHelp: 'Leaves a take on the card, about 3 min long',
+        record: 'Repeat the test while recording',
+        recordHelp: 'Saves a take of about 3 min to the card',
         start: 'Start test',
         stop: 'Stop test',
         starting: 'Starting the test…',
@@ -102,6 +102,7 @@
         lostTest: 'No answer from the X8 about the test.',
         reading: function (percent) { return 'Reading the results: ' + percent + '%'; },
         notRead: 'Could not read the results. They are also in CPU_TEST.TXT on the card, once a take has ended.',
+        readAgain: 'Read the results again',
         results: 'Results of the latest test',
         copy: 'Copy results',
         copied: 'Copied'
@@ -286,16 +287,14 @@
 
         /* A tuning slider. The X8 is asked while the slider moves. `low` gives its lowest value. */
         function slider(number, name, low, high, step, format) {
-            const row = make('div', 'setting-line tuning-line');
-            const box = make('div', 'slider');
+            const row = make('div', 'tuning-line');
             const input = make('input');
             input.type = 'range';
             input.max = String(high);
             input.step = String(step);
             input.setAttribute('aria-label', name);
             const shown = make('span', 'slider-value');
-            box.append(input, shown);
-            row.append(make('span', 'setting-name', name), box);
+            row.append(make('span', 'setting-name', name), shown, input);
             let dragging = false;
             input.addEventListener('input', function () {
                 dragging = true;
@@ -325,7 +324,7 @@
             1: slider(N.HET_TUNING, TEXT.hetTuning, function () { return lowestKhz() * 10; }, 950, 5, function (value) { return TEXT.kilohertz(value / 10); }),
             2: slider(N.COMB_TUNING, TEXT.combTuning, lowestKhz, 36, 1, TEXT.comb),
             3: choice(N.FD_DIVISION, TEXT.fdDivision, B.FD_DIVISIONS.map(String)),
-            4: choice(N.TE_FACTOR, TEXT.teFactor, B.TE_FACTORS.map(String))
+            4: choice(N.TE_FACTOR, TEXT.teFactor, B.TE_FACTORS.map(function (factor) { return factor + '×'; }))
         };
         const modeBoxes = {};
         Object.keys(modes).forEach(function (mode) {
@@ -398,7 +397,10 @@
         copy.type = 'button';
         results.append(make('p', 'setting-name', TEXT.results), log, copy);
         results.hidden = true;
-        test.append(button, bar, testStatus, results);
+        const again = make('button', 'plain', TEXT.readAgain);
+        again.type = 'button';
+        again.hidden = true;
+        test.append(button, bar, testStatus, again, results);
         groups.Tests.append(test);
 
         /* The log shown, by the X8's count of logs, or null. */
@@ -489,6 +491,7 @@
             }
             const mine = session;
             readingLog = true;
+            again.hidden = true;
             say(TEXT.reading(0));
             draw();
             /* Reads are in whole words, so this starts up to 3 bytes early and ends up to 3 late. */
@@ -512,6 +515,7 @@
                 say(TEXT.reading(Math.min(100, Math.round(100 * bytes.length / (end - first)))));
             }
             readingLog = false;
+            again.hidden = !failed;
             if (failed) {
                 say(TEXT.notRead, true);
             } else {
@@ -540,8 +544,18 @@
                 return;
             }
             results.hidden = true;
+            again.hidden = true;
             follow(state.logs);
         });
+        async function readLatest() {
+            if (running || readingLog || following || !open()) return;
+            const mine = session;
+            const state = await askTest();
+            if (mine !== session || state === null || state.type !== 'cpu-test' || running || readingLog) return;
+            if (state.running) follow(null);
+            else readLog(state);
+        }
+        again.addEventListener('click', readLatest);
         copy.addEventListener('click', function () {
             navigator.clipboard.writeText(log.textContent).then(function () {
                 copy.textContent = TEXT.copied;
@@ -549,14 +563,7 @@
             }, function () {});
         });
         /* A test started on the X8, or the results of one, show when the group is opened. */
-        groups.Tests.addEventListener('toggle', async function () {
-            if (!groups.Tests.open || running || readingLog || following || !open()) return;
-            const mine = session;
-            const state = await askTest();
-            if (mine !== session || state === null || state.type !== 'cpu-test' || running) return;
-            if (state.running) follow(null);
-            else readLog(state);
-        });
+        groups.Tests.addEventListener('toggle', function () { if (groups.Tests.open) readLatest(); });
 
         function draw() {
             const known = status !== null && status.build >= B.SETTINGS_BUILD;
@@ -599,6 +606,7 @@
             readingLog = false;
             logShown = null;
             results.hidden = true;
+            again.hidden = true;
             bar.hidden = true;
             say('');
             Object.keys(notes).forEach(function (number) { note(Number(number), ''); });

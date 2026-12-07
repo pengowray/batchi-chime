@@ -435,11 +435,11 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .switch-row .hint { margin: 0 0 8px 28px; }
 .switch-row .setting-note { margin: 0 0 8px 28px; }
 .menu .choice.setting + .hint { margin-top: -6px; }
-/* The tuning of the listening mode, between its buttons and Set X8 clock. The value has room
-   for COMB's three frequencies. */
+/* The tuning of the listening mode, between its buttons and Set X8 clock: its name and value,
+   then the slider across the page, because HET has up to 163 steps. */
 #bt-tuning { margin: 4px 0 0; }
-.tuning-line { grid-template-columns: auto minmax(0, 1fr); }
-.tuning-line .slider { grid-template-columns: minmax(0, 1fr) 7.6em; }
+.tuning-line { display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin: 0 0 8px; }
+.tuning-line input { grid-column: 1 / -1; width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
 #bt-tuning .choice.setting { margin: 0 0 12px; }
 /* The CPU test, after the Tests page's switches. Its results are the X8's text table, 130 or so
    characters wide, which scrolls sideways in its own box. */
