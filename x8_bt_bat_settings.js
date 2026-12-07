@@ -1,0 +1,601 @@
+'use strict';
+
+/* BAT DETECTOR's own settings on the X8 Bluetooth tab, and its CPU test. Bat firmware B303 and
+   later answers these (x8_bt.js: BAT_SETTINGS, batSettings, setBatSetting, cpuTest, readMemory).
+
+   The settings are in the X8's own pages, with the X8's names and the line the X8 shows under
+   each. The listening mode's tuning is beside the Listening mode buttons, and shows only the
+   control of the mode in use.
+
+   As in x8_bt_settings.js, a control shows the X8's own value: a press asks for the change, and
+   the control moves when the X8 answers. The X8 answers a change with every setting's value. It
+   does not send a change made on its own screen, so x8_bt_tab.js calls poll() with its regular
+   status requests. The X8 keeps one change at a time, so changes wait here for their turn, and a
+   newer value of the same setting replaces one that is still waiting. That lets a slider tune
+   while it is dragged.
+
+   The CPU test runs on the X8. While it runs, the page asks for its progress seldom, and
+   x8_bt_tab.js sends nothing else and turns off detections and the waterfall, because the link
+   uses CPU time too.
+
+   x8_bt_tab.js calls X8BluetoothBatSettings.setUp once. */
+(function () {
+    const B = window.X8Bluetooth;
+    const N = B.BAT_SETTING;
+
+    /* Each switch: its number, the X8's name for it, and the X8's line for off and for on. */
+    const SWITCHES = {
+        Sound: [
+            [N.MUTE_WHILE_RECORDING, 'Mute while recording', 'Sound keeps playing during a take', 'No sound plays during a take. Uses less CPU'],
+            [N.SPEAKER, 'Speaker', 'Sound plays through headphones only', 'Plays when no headphones are plugged in'],
+            [N.TUNE_COMB, 'Tune COMB with the wheel', 'Covers all frequencies from Lowest bat call up', 'Plays calls near 3 frequencies, 30 kHz apart']
+        ],
+        Detect: [
+            [N.MARK_BATS, 'Bat calls', 'Similar calls repeated several times a second'],
+            [N.MARK_TONES, 'Steady tones', '150 ms or longer, like a rat’s 22 kHz alarm call'],
+            [N.MARK_AUDIBLE, 'Audible sounds', 'Also loud at 2 to 12 kHz, like birds and voices'],
+            [N.MARK_CLICKS, 'Clicks and rustles', 'Like handling noise']
+        ],
+        Record: [
+            [N.MIX_FILE, 'MIX file', 'Overrides REC READY: no MIX file for BAT DETECTOR', 'MIX file is saved when MASTER REC READY is on in MANUAL'],
+            [N.GUANO, 'GUANO metadata', 'No GUANO metadata. WAV files are stock X8 files', 'Each WAV file gets start time, recorder model, location'],
+            [N.PAUSE_WITH_REC, 'Pause with REC', 'REC is ignored during a take, so takes have no gaps', 'REC pauses and resumes a take, with a MARK per pause'],
+            [N.BATTERIES_ON_WEAK_USB, 'Run from batteries on weak USB', 'A USB supply under 1.5 A can turn on POWER SAVE MODE', 'The X8 runs on its batteries, unless they are low'],
+            [N.FASTER_RETURN, 'Faster return to high gain', 'High gain returns as on a stock X8', 'High gain returns 4 times sooner at 192 kHz'],
+            [N.LATER_LOW_GAIN, 'High gain up to -1 dBFS', 'Low gain starts at -3 dBFS', 'Low gain starts at -1 dBFS. More risk of clipping']
+        ],
+        Phone: [
+            [N.PHONE_REMOTE, 'Phone remote (experimental)', 'The X8 does not listen for phone chimes', 'Phone chimes set the clock, start or stop recording, and change the listening mode'],
+            [N.CLOCK_FROM_CHIMES, 'Set clock from all chimes', 'Only the phone’s “Set X8 clock” sets the clock', 'Start, Stop and mode chimes also set the clock'],
+            [N.REMOTE_CODE, 'Remote code', 'The X8 obeys commands from any phone', 'Phone commands need a code']
+        ],
+        Tests: [
+            [N.BACKLIGHT_OFF, 'Backlight off when dimmed', 'Backlight dims but stays faintly lit', 'Backlight turns off after dimming. A touch lights it'],
+            [N.DEBUG_INFO, 'Debug info', 'CPU and input figures are hidden', 'CPU and input figures are shown on the main screen'],
+            [N.FREEZE_SCREEN, 'Freeze the screen', 'Screen is redrawn up to 10 times a second', 'Redrawn only after a touch, button press or wheel turn']
+        ]
+    };
+
+    const TEXT = {
+        heading: 'Bat settings',
+        none: '–',
+        closed: 'Open BAT DETECTOR on the X8 to change these.',
+        testing: 'These can be changed when the CPU test has ended.',
+        listenTo: 'Listen to',
+        autoVolume: 'Auto volume',
+        autoVolumes: ['Off', 'On', 'Bats only'],
+        autoVolumeStates: ['Volume is set by the X8’s volume control only', 'Quiet sounds are raised and loud sounds lowered', 'Auto volume, and silent between marked sounds'],
+        lowest: 'Lowest bat call, kHz',
+        lowestHelp: 'Sounds peaking below this are not counted as bat calls',
+        mark: 'Sounds to mark',
+        codeOnX8: 'Changed on the X8 only',
+        hetTuning: 'HET tuning',
+        combTuning: 'COMB tuning',
+        fdDivision: 'FD: divide frequency by',
+        teFactor: 'TE: slow down by',
+        kilohertz: function (value) { return value.toFixed(1) + ' kHz'; },
+        comb: function (first) { return first + ', ' + (first + 30) + ', ' + (first + 60) + ' kHz'; },
+        /* One of the 6 choices of Listen to, from the names of the inputs that are on. */
+        listen: function (choice, names) {
+            if (choice < 3) return ['MANUAL’s mix', 'Mix, left side', 'Mix, right side'][choice];
+            if (choice === 3) return names.every(function (name) { return /^\d$/.test(name); }) ? 'Inputs ' + names.join(' and ') : 'Both inputs';
+            const name = names[choice - 4];
+            return /^\d$/.test(name) ? 'Input ' + name : { EL: 'EXT IN left', ER: 'EXT IN right', L: 'Left', R: 'Right' }[name] || name;
+        },
+        silent: function (name) { return name + ': no answer from the X8. Not changed.'; },
+        refused: function (name, reason) { return name + ': the X8 refused (' + reason + ').'; },
+
+        cpuTest: 'CPU test',
+        cpuTestHelp: 'Runs every listening mode with Auto volume off and on, 8 s each. Lists CPU load and lost input.',
+        calls: 'Add synthetic bat calls',
+        callsHelp: '10 a second. Heard in headphones. Not recorded',
+        record: 'Repeat while recording',
+        recordHelp: 'Leaves a take on the card, about 3 min long',
+        start: 'Start test',
+        stop: 'Stop test',
+        starting: 'Starting the test…',
+        progress: function (done, rows) {
+            const minutes = (rows - done) * 8 / 60;
+            return done + ' of ' + rows + ' measurements done. ' + (minutes < 1 ? 'Less than 1 min left.' : 'About ' + Math.round(minutes) + ' min left.');
+        },
+        notStarted: 'The test did not start. Check that BAT DETECTOR is open on the X8.',
+        lostTest: 'No answer from the X8 about the test.',
+        reading: function (percent) { return 'Reading the results: ' + percent + '%'; },
+        notRead: 'Could not read the results. They are also in CPU_TEST.TXT on the card, once a take has ended.',
+        results: 'Results of the latest test',
+        copy: 'Copy results',
+        copied: 'Copied'
+    };
+
+    const REPLY_WAIT_MS = 2000;
+    /* While the test runs: seldom, because each answer uses the X8's CPU time. */
+    const TEST_EVERY_MS = 4000;
+    const READ_TRIES = 3;
+
+    function make(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    const delay = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+
+    /* `tuning` is the place for the tuning of the listening mode, and `container` the place for
+       the rest. `request(bytes, match, ms)` gives the first packet that `match` accepts, or null.
+       `testChanged()` is called when the CPU test starts or ends.
+       Returns { packet(parsed), show(status), poll(), testing(), reset() }: `status` is the
+       latest bat status, or null for an X8 without bat firmware. */
+    function setUp(tuning, container, request, testChanged) {
+        /* The X8's values by the settings' numbers, or null before it has sent them. */
+        let values = null;
+        /* What the X8 offers: { switches, listen, inputs, testing }. */
+        let offered = null;
+        let status = null;
+        let running = false;
+        /* Goes up at the end of a connection, so that a wait from an earlier one can tell. */
+        let session = 0;
+        /* Changes not answered yet, as [number, value], and the one sent. */
+        let queue = [];
+        let sent = null;
+        const names = {};
+        const notes = {};
+        const draws = [];
+
+        const open = function () { return status !== null && (status.screenOpen || status.playbackOpen); };
+        const usable = function () { return open() && values !== null && offered !== null && !running && !offered.testing; };
+        const offers = function (number) { return offered !== null && (offered.switches >>> number & 1) === 1; };
+
+        /* The value asked for and not answered, or undefined. */
+        function askedFor(number) {
+            const waiting = queue.find(function (change) { return change[0] === number; }) || (sent && sent[0] === number ? sent : null);
+            return waiting ? waiting[1] : undefined;
+        }
+
+        function reply(type, number) {
+            return function (parsed) {
+                return parsed.type === type || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number === number);
+            };
+        }
+
+        function ask(number, value) {
+            note(number, '');
+            queue = queue.filter(function (change) { return change[0] !== number; });
+            queue.push([number, value]);
+            draw();
+            if (sent === null) sendNext();
+        }
+
+        async function sendNext() {
+            const mine = session;
+            while (queue.length > 0) {
+                sent = queue.shift();
+                const answer = await request(B.setBatSetting(sent[0], sent[1]), reply('bat-offered', B.BAT.SETTINGS), REPLY_WAIT_MS);
+                if (mine !== session) return;
+                const number = sent[0];
+                sent = null;
+                if (answer === null) note(number, TEXT.silent(names[number]));
+                else if (answer.type === 'refused') note(number, TEXT.refused(names[number], answer.reason));
+                draw();
+            }
+        }
+
+        function note(number, text) {
+            if (!notes[number]) return;
+            notes[number].textContent = text;
+            notes[number].hidden = text === '';
+        }
+
+        function noteFor(number, name) {
+            names[number] = name;
+            notes[number] = make('p', 'setting-note');
+            notes[number].setAttribute('role', 'status');
+            notes[number].hidden = true;
+            return notes[number];
+        }
+
+        function setText(node, text) {
+            if (node.textContent !== text) node.textContent = text;
+        }
+
+        /* Controls. Each returns its nodes, and adds a function to `draws`. */
+
+        function switchRow(number, name, off, on) {
+            const row = make('div', 'switch-row');
+            const label = make('label', 'check');
+            const input = make('input');
+            input.type = 'checkbox';
+            const state = make('p', 'hint');
+            state.id = 'bt-bat-state-' + number;
+            input.setAttribute('aria-describedby', state.id);
+            label.append(input, name);
+            row.append(label, state, noteFor(number, name));
+            /* The press only asks: draw() puts the box back to the X8's value. */
+            input.addEventListener('change', function () { ask(number, input.checked ? 1 : 0); });
+            draws.push(function () {
+                /* Before the X8 has answered, every switch shows, so that the page keeps its height. */
+                row.hidden = offered !== null && !offers(number);
+                const value = values === null ? undefined : values[number];
+                input.checked = value === 1;
+                input.indeterminate = value === undefined;
+                input.disabled = !usable() || number === N.REMOTE_CODE;
+                row.setAttribute('aria-busy', String(askedFor(number) !== undefined));
+                const line = value === undefined ? TEXT.none : on !== undefined && value === 1 ? on : off;
+                setText(state, number === N.REMOTE_CODE && value !== undefined ? line + '. ' + TEXT.codeOnX8 : line);
+            });
+            return [row];
+        }
+
+        /* A few options in a row: `options` are their names, by value. */
+        function choice(number, name, options, states) {
+            const field = make('fieldset', 'choice setting');
+            field.dataset.count = String(options.length);
+            field.append(make('legend', '', name));
+            const inputs = options.map(function (option, value) {
+                const label = make('label');
+                const input = make('input');
+                input.type = 'radio';
+                input.name = 'bt-bat-setting-' + number;
+                input.addEventListener('change', function () { ask(number, value); });
+                label.append(input, make('span', '', option));
+                field.append(label);
+                return input;
+            });
+            const state = make('p', 'hint');
+            draws.push(function () {
+                const value = values === null ? undefined : values[number];
+                const asked = askedFor(number);
+                inputs.forEach(function (input, i) {
+                    input.checked = i === value;
+                    input.disabled = !usable();
+                    input.parentNode.classList.toggle('asked', i === asked);
+                });
+                field.setAttribute('aria-busy', String(asked !== undefined));
+                if (states) setText(state, value === undefined ? TEXT.none : Array.isArray(states) ? states[value] : states);
+            });
+            return states ? [field, state, noteFor(number, name)] : [field, noteFor(number, name)];
+        }
+
+        function listenTo() {
+            const number = N.LISTEN_TO;
+            const row = make('label', 'setting-line');
+            const select = make('select');
+            row.append(make('span', 'setting-name', TEXT.listenTo), select);
+            select.addEventListener('change', function () { ask(number, Number(select.value)); });
+            let shown = '';
+            draws.push(function () {
+                const key = offered === null ? '' : offered.listen.join() + '/' + offered.inputs.join();
+                if (key !== shown) {
+                    shown = key;
+                    select.replaceChildren();
+                    if (offered !== null) offered.listen.forEach(function (at) { select.add(new Option(TEXT.listen(at, offered.inputs), String(at))); });
+                }
+                /* With one input on, the X8 keeps the choice for when there are two again. */
+                const value = values === null ? undefined : values[number];
+                const known = offered !== null && offered.listen.indexOf(value) >= 0;
+                select.value = known ? String(value) : offered !== null && offered.listen.length === 1 ? String(offered.listen[0]) : '';
+                select.disabled = !usable() || offered.listen.length < 2;
+                select.setAttribute('aria-busy', String(askedFor(number) !== undefined));
+            });
+            return [row, noteFor(number, TEXT.listenTo)];
+        }
+
+        /* A tuning slider. The X8 is asked while the slider moves. `low` gives its lowest value. */
+        function slider(number, name, low, high, step, format) {
+            const row = make('div', 'setting-line tuning-line');
+            const box = make('div', 'slider');
+            const input = make('input');
+            input.type = 'range';
+            input.max = String(high);
+            input.step = String(step);
+            input.setAttribute('aria-label', name);
+            const shown = make('span', 'slider-value');
+            box.append(input, shown);
+            row.append(make('span', 'setting-name', name), box);
+            let dragging = false;
+            input.addEventListener('input', function () {
+                dragging = true;
+                ask(number, Number(input.value));
+            });
+            input.addEventListener('change', function () {
+                dragging = false;
+                draw();
+            });
+            draws.push(function () {
+                const value = values === null ? undefined : values[number];
+                const asked = askedFor(number);
+                input.disabled = !usable();
+                input.min = String(low());
+                if (!dragging) input.value = String(asked !== undefined ? asked : value === undefined ? low() : value);
+                const text = asked !== undefined ? asked : value;
+                setText(shown, text === undefined ? TEXT.none : format(text));
+                shown.classList.toggle('asked', asked !== undefined);
+            });
+            return [row, noteFor(number, name)];
+        }
+
+        /* The tuning of the listening mode in use. */
+
+        const lowestKhz = function () { return B.LOWEST_BAT_CALLS[values === null ? 0 : values[N.LOWEST_BAT_CALL]]; };
+        const modes = {
+            1: slider(N.HET_TUNING, TEXT.hetTuning, function () { return lowestKhz() * 10; }, 950, 5, function (value) { return TEXT.kilohertz(value / 10); }),
+            2: slider(N.COMB_TUNING, TEXT.combTuning, lowestKhz, 36, 1, TEXT.comb),
+            3: choice(N.FD_DIVISION, TEXT.fdDivision, B.FD_DIVISIONS.map(String)),
+            4: choice(N.TE_FACTOR, TEXT.teFactor, B.TE_FACTORS.map(String))
+        };
+        const modeBoxes = {};
+        Object.keys(modes).forEach(function (mode) {
+            modeBoxes[mode] = make('div');
+            modeBoxes[mode].append.apply(modeBoxes[mode], modes[mode]);
+            tuning.append(modeBoxes[mode]);
+        });
+        draws.push(function () {
+            Object.keys(modeBoxes).forEach(function (mode) {
+                /* COMB has a tuning only with Tune COMB with the wheel on. */
+                modeBoxes[mode].hidden = values === null || !open() || status.mode !== Number(mode) || (mode === '2' && values[N.TUNE_COMB] !== 1);
+            });
+        });
+
+        /* The X8's settings pages. */
+
+        container.append(make('h3', '', TEXT.heading));
+        const closedNote = make('p', 'hint');
+        container.append(closedNote);
+        draws.push(function () {
+            const text = !open() ? TEXT.closed : running ? TEXT.testing : '';
+            setText(closedNote, text);
+            closedNote.hidden = text === '';
+        });
+        const groups = {};
+        Object.keys(SWITCHES).forEach(function (page) {
+            const group = groups[page] = make('details', 'menu');
+            group.append(make('summary', '', page));
+            if (page === 'Sound') {
+                group.append.apply(group, listenTo());
+                group.append.apply(group, choice(N.AUTO_VOLUME, TEXT.autoVolume, TEXT.autoVolumes, TEXT.autoVolumeStates));
+            }
+            if (page === 'Detect') {
+                group.append.apply(group, choice(N.LOWEST_BAT_CALL, TEXT.lowest, B.LOWEST_BAT_CALLS.map(String), TEXT.lowestHelp));
+                group.append(make('p', 'setting-name', TEXT.mark));
+            }
+            SWITCHES[page].forEach(function (row) { group.append.apply(group, switchRow.apply(null, row)); });
+            container.append(group);
+        });
+
+        /* The CPU test. */
+
+        const test = make('div', 'cpu-test');
+        function option(name, help) {
+            const row = make('div', 'switch-row');
+            const label = make('label', 'check');
+            const input = make('input');
+            input.type = 'checkbox';
+            input.checked = true;
+            label.append(input, name);
+            row.append(label, make('p', 'hint', help));
+            test.append(row);
+            return input;
+        }
+        test.append(make('h4', '', TEXT.cpuTest), make('p', 'hint', TEXT.cpuTestHelp));
+        const calls = option(TEXT.calls, TEXT.callsHelp);
+        const record = option(TEXT.record, TEXT.recordHelp);
+        const button = make('button', 'command wide', TEXT.start);
+        button.type = 'button';
+        const bar = make('progress');
+        bar.max = 1;
+        bar.hidden = true;
+        const testStatus = make('p', 'status one');
+        testStatus.setAttribute('role', 'status');
+        const results = make('div', 'cpu-results');
+        const log = make('pre');
+        log.tabIndex = 0;
+        log.setAttribute('aria-label', TEXT.results);
+        const copy = make('button', 'plain', TEXT.copy);
+        copy.type = 'button';
+        results.append(make('p', 'setting-name', TEXT.results), log, copy);
+        results.hidden = true;
+        test.append(button, bar, testStatus, results);
+        groups.Tests.append(test);
+
+        /* The log shown, by the X8's count of logs, or null. */
+        let logShown = null;
+        let following = false;
+        let readingLog = false;
+
+        function say(text, isError) {
+            setText(testStatus, text);
+            testStatus.classList.toggle('error', Boolean(isError));
+        }
+
+        draws.push(function () {
+            setText(button, running ? TEXT.stop : TEXT.start);
+            button.disabled = readingLog || (!running && (status === null || !status.screenOpen || values === null));
+            calls.disabled = running;
+            record.disabled = running;
+        });
+
+        function setRunning(now) {
+            if (running === now) return;
+            running = now;
+            draw();
+            testChanged();
+        }
+
+        function askTest(bytes) {
+            return request(bytes || B.cpuTest(), reply('cpu-test', B.BAT.CPU_TEST), REPLY_WAIT_MS);
+        }
+
+        /* Follows a running test to its end, then reads its log. After a start from this page,
+           `before` is the X8's count of logs at the start, and the X8 may not have carried out
+           the start yet. Otherwise it is null. */
+        async function follow(before) {
+            if (following) return;
+            following = true;
+            const mine = session;
+            let silent = 0;
+            let last = null;
+            let early = before !== null ? 3 : 0;
+            for (;;) {
+                await delay(early > 0 ? 700 : TEST_EVERY_MS);
+                if (mine !== session) return;
+                const state = await askTest();
+                if (mine !== session) return;
+                if (state === null || state.type !== 'cpu-test') {
+                    silent += 1;
+                    if (silent < 5) continue;
+                    break;
+                }
+                silent = 0;
+                if (!state.running && last === null && early > 1) {
+                    early -= 1;
+                    continue;
+                }
+                early = 0;
+                if (!state.running) {
+                    following = false;
+                    bar.hidden = true;
+                    setRunning(false);
+                    if (last === null && state.logs === before) say(TEXT.notStarted, true);
+                    else await readLog(state);
+                    return;
+                }
+                last = state;
+                setRunning(true);
+                bar.hidden = false;
+                bar.value = state.rows > 0 ? state.done / state.rows : 0;
+                say(TEXT.progress(state.done, state.rows));
+            }
+            following = false;
+            bar.hidden = true;
+            setRunning(false);
+            say(TEXT.lostTest, true);
+        }
+
+        async function readLog(state) {
+            if (state.logLength === 0 || (state.logs === logShown && !results.hidden)) {
+                say('');
+                return;
+            }
+            const mine = session;
+            readingLog = true;
+            draw();
+            /* Reads are in whole words, so this starts up to 3 bytes early and ends up to 3 late. */
+            const from = B.CPU_LOG + state.logStart;
+            const first = from - from % 4;
+            const end = from + state.logLength;
+            const bytes = [];
+            let failed = false;
+            while (first + bytes.length < end && !failed) {
+                const address = first + bytes.length;
+                const length = Math.min(B.READ_BYTES, Math.ceil((end - address) / 4) * 4);
+                let part = null;
+                for (let tries = 0; tries < READ_TRIES && part === null; tries += 1) {
+                    part = await request(B.readMemory(address, length), function (parsed) {
+                        return (parsed.type === 'memory' && parsed.address === address) || (parsed.type === 'refused' && parsed.number === B.BAT.READ);
+                    }, REPLY_WAIT_MS);
+                    if (mine !== session) return;
+                }
+                if (part === null || part.type !== 'memory' || part.bytes.length === 0) failed = true;
+                else Array.prototype.push.apply(bytes, Array.from(part.bytes));
+                say(TEXT.reading(Math.min(100, Math.round(100 * bytes.length / (end - first)))));
+            }
+            readingLog = false;
+            if (failed) {
+                say(TEXT.notRead, true);
+            } else {
+                logShown = state.logs;
+                log.textContent = new TextDecoder().decode(Uint8Array.from(bytes.slice(from - first, end - first)));
+                results.hidden = false;
+                say('');
+            }
+            draw();
+        }
+
+        button.addEventListener('click', async function () {
+            const mine = session;
+            if (running) {
+                await askTest(B.stopCpuTest());
+                return;
+            }
+            say(TEXT.starting);
+            /* First, so that detections and the waterfall are off when the test starts. */
+            setRunning(true);
+            const state = await askTest(B.startCpuTest(calls.checked, record.checked));
+            if (mine !== session) return;
+            if (state === null || state.type !== 'cpu-test' || !state.detectorOpen) {
+                setRunning(false);
+                say(state === null ? TEXT.silent(TEXT.cpuTest) : TEXT.notStarted, true);
+                return;
+            }
+            results.hidden = true;
+            follow(state.logs);
+        });
+        copy.addEventListener('click', function () {
+            navigator.clipboard.writeText(log.textContent).then(function () {
+                copy.textContent = TEXT.copied;
+                setTimeout(function () { copy.textContent = TEXT.copy; }, 1500);
+            }, function () {});
+        });
+        /* A test started on the X8, or the results of one, show when the group is opened. */
+        groups.Tests.addEventListener('toggle', async function () {
+            if (!groups.Tests.open || running || readingLog || following || !open()) return;
+            const mine = session;
+            const state = await askTest();
+            if (mine !== session || state === null || state.type !== 'cpu-test' || running) return;
+            if (state.running) follow(null);
+            else readLog(state);
+        });
+
+        function draw() {
+            const known = status !== null && status.build >= B.SETTINGS_BUILD;
+            container.hidden = !known;
+            tuning.hidden = !known;
+            draws.forEach(function (one) { one(); });
+        }
+
+        function poll() {
+            if (status === null || status.build < B.SETTINGS_BUILD || !open() || running || sent !== null) return;
+            request(B.batSettings(), reply('bat-offered', B.BAT.SETTINGS), REPLY_WAIT_MS);
+        }
+
+        function packet(parsed) {
+            if (parsed.type === 'bat-settings') values = parsed.values;
+            else if (parsed.type === 'bat-offered') {
+                offered = parsed;
+                /* Started on the X8. */
+                if (parsed.testing && !running) follow(null);
+            }
+            draw();
+        }
+
+        function show(latest) {
+            const wasOpen = open();
+            status = latest;
+            draw();
+            if (open() && (!wasOpen || values === null)) poll();
+        }
+
+        function reset() {
+            session += 1;
+            values = null;
+            offered = null;
+            status = null;
+            queue = [];
+            sent = null;
+            running = false;
+            following = false;
+            readingLog = false;
+            logShown = null;
+            results.hidden = true;
+            bar.hidden = true;
+            say('');
+            Object.keys(notes).forEach(function (number) { note(Number(number), ''); });
+            draw();
+        }
+
+        reset();
+        return { packet: packet, show: show, poll: poll, testing: function () { return running; }, reset: reset };
+    }
+
+    window.X8BluetoothBatSettings = { setUp: setUp };
+}());

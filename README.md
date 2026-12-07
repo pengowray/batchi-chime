@@ -27,7 +27,7 @@ The page is published with GitHub Pages from `main`; `CNAME` gives it the addres
 
 `audiomothchime.js` and `audiomothchime_connector.js` are unmodified copies of Open Acoustic Devices' MIT-licensed library (`LICENSE-audiomoth.txt`).
 
-`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, `x8_bt_files.js` its BROWSE group, `x8_bt_bats.js` its bat detections and waterfall, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
+`setup.js` runs the page and the three tabs that work by sound. `x8_remote.js` makes the Tascam X8 tab's commands. `x8_devices.js` is the list of remembered X8s. `x8_bt.js` is the X8's Bluetooth protocol (framing, packets, the Web Bluetooth connection), `x8_bt_tab.js` is the X8 Bluetooth tab, `x8_bt_settings.js` its X8 settings section, `x8_bt_files.js` its BROWSE group, `x8_bt_bats.js` its bat detections and waterfall, `x8_bt_bat_settings.js` BAT DETECTOR's own settings, its tuning and its CPU test, and `x8_bt_fake.js` is a fake X8 that the page loads only when its address has `?fake-x8`.
 
 The chirp encoder has not been tried on a real PippyG. To test it:
 
@@ -68,6 +68,8 @@ The X8 settings section changes TASCAM's own settings, on any firmware: SAMPLE, 
 A control shows the value the X8 last sent. A press asks the X8 for the change, and the control moves when the X8 answers. A refusal or no answer is said under the control, which keeps the X8's value. A double-click on a slider, or a press on the number beside it, sets LEVEL to 0 dB, PAN to the centre, or a metronome setting to its default; a stereo linked pair at the centre goes back to L20 and R20.
 
 ## Bat detections and the waterfall
+
+Bat firmware B303 and later also shows Bat settings: BAT DETECTOR's own settings, in the X8's pages (Sound, Detect, Record, Phone, Tests) and with its names. The listening mode's tuning is under the Listening mode buttons, and the X8 is retuned while the slider moves. Remote code is shown and can be changed only on the X8. The CPU test is at the end of Tests: the page starts it on the X8, shows its progress and reads its results, the same text as in `CPU_TEST.TXT`. While it runs the page asks the X8 for nothing else. None of this has been used with a real X8 yet.
 
 Two boxes ask bat firmware B298 for its detections (on to begin with) and its waterfall (off to begin with); the choice is kept in this browser (`x8_bt_bats.js`). The latest detection is shown large, with its range, length, level and age, above the four before it and counts since connecting. A bat call's block is filled for 5 seconds. The page makes no sound.
 

@@ -3,7 +3,7 @@
 /* A fake X8 for trying the X8 Bluetooth tab in a browser with no AK-BT1. The page loads
    this file only when its address has ?fake-x8, so the published page never runs it.
 
-     ?fake-x8              an X8 with bat firmware B301
+     ?fake-x8              an X8 with bat firmware B303
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -25,7 +25,7 @@
 
     const fake = {
         firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
-        build: 301,
+        build: 303,
         screenOpen: true,
         mode: 1,
         /* The result code for the next bat command, in place of the fake's own choice. */
@@ -57,6 +57,22 @@
         dropped: 0,
         /* False: bat firmware that has the commands but not detections and the waterfall. */
         hasStream: true,
+        /* BAT DETECTOR's settings, by B.BAT_SETTING, and the switches and choices of Listen to
+           that the fake offers. `dropBatSets` leaves settings messages without an answer. */
+        batSettings: {
+            0: 1, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 1, 12: 0, 13: 0, 14: 1, 15: 1, 16: 0, 17: 0,
+            18: kind === 'locked' ? 1 : 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2
+        },
+        batOffered: 0x7ffff,
+        batListen: 0x3f,
+        batInputs: ['3', '4'],
+        dropBatSets: false,
+        /* The CPU test: rows take `testRowMs` in place of the X8's 8 s. */
+        testRowMs: 400,
+        test: { running: false, done: 0, rows: 0, logs: 0, length: 0 },
+        /* Every memory read: [address, length]. `refuseReads` answers them without bytes. */
+        reads: [],
+        refuseReads: false,
         /* What the page asked the X8 to send, each time: 1 detections, 2 the waterfall. */
         streamAsked: [],
         /* Columns of the waterfall to lose, once. */
@@ -112,6 +128,43 @@
         drop: function () {},
         press: function () {}
     };
+
+    /* A real X8's log, cut to its first pass. */
+    const TEST_LOG = [
+        "CPU test, firmware B303, 192000 Hz, 2 inputs, synthetic calls on",
+        "Each row: 2 s to settle, then 6 s measured.",
+        "dsp, draw and the stages are elapsed time, so they include time spent in interrupts.",
+        "Stopped after 22 of 44 rows.",
+        "",
+        "Record standby for every row. MIX file off.",
+        "                         ------- % of CPU -------- ----------------- frames ------------------ ---------- % of CPU by stage ---------- -- draw --",
+        "                          dsp  max draw  irq hook        dry     lost     drop     ring skip%    in dec ana  te mode vol out rest   frame copy",
+        "Auto volume off",
+        "  HET stereo               33   33   21   32    8          0        0        0     2876     0     4   0  21   0    4   0   0    4      14    7",
+        "  HET mono                 31   31   21   32    8          0        0        0     2828     0     4   0  21   0    2   0   0    4      14    7",
+        "  COMB stereo              35   35   21   32    8          0        0        0     2856     0     4   0  21   0    6   0   0    4      14    7",
+        "  COMB mono                33   33   21   32    8          0        0        0     2840     0     4   0  21   0    4   0   0    4      14    7",
+        "  FD                       41   41   21   32    8          0        0        0     2920     0     4   0  21   1   12   0   0    3      14    7",
+        "  TE                       29   29   21   32    8          0        0        0     2836     0     4   0  21   0    0   0   0    4      14    7",
+        "  PITCH stereo             57   57   21   32    8          0        0        0     3872     0     4   0  22   0   27   0   0    4      14    7",
+        "  PITCH mono               44   45   21   32    8          0        0        0     3192     0     4   0  21   0   16   0   0    3      14    7",
+        "  1:1 stereo               29   29   21   32    8          0        0        0     2804     0     4   0  21   0    0   0   0    4      14    7",
+        "  1:1 mono                 29   29   21   32    8          0        0        0     2876     0     4   0  21   0    0   0   0    4      14    7",
+        "Auto volume on",
+        "  HET stereo               38   38   21   32    8          0        0        0     2964     0     4   0  21   0    4   5   0    4      14    7",
+        "  HET mono                 34   34   21   32    8          0        0        0     2948     0     4   0  21   0    2   3   0    4      14    7",
+        "  COMB stereo              40   40   21   32    8          0        0        0     2976     0     4   0  21   0    6   5   0    4      14    7",
+        "  COMB mono                37   37   21   32    8          0        0        0     2952     0     4   0  21   0    4   3   0    5      14    7",
+        "  FD                       44   44   22   32    8          0        0        0     3204     0     4   0  21   0   12   3   0    4      15    7",
+        "  TE                       32   33   21   32    8          0        0        0     2880     0     4   0  21   0    0   3   0    4      14    7",
+        "  PITCH stereo             63   64   21   32    8          0        0        0     4236     0     4   0  22   0   28   5   0    4      14    7",
+        "  PITCH mono               48   48   22   32    8          0        0        0     3312     0     4   0  21   0   15   3   0    5      15    7",
+        "  1:1 stereo               34   34   21   32    8          0        0        0     2888     0     4   0  21   0    0   5   0    4      14    7",
+        "  1:1 mono                 32   32   21   32    8          0        0        0     2864     0     4   0  21   0    0   3   0    4      14    7",
+        "Auto volume on, chime decoders running",
+        "  FD                       51   51   22   32    8          0        0        0     3356     0     4   7  21   0   12   3   0    4      15    7"
+    ].join('\n') + '\n';
+    const LOG_AT = 5;
 
     if (kind === 'unsupported') B.supported = function () { return false; };
 
@@ -469,7 +522,7 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.SCREEN) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.READ) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STREAM) {
@@ -482,6 +535,11 @@
                     if (fake.build < B.SCREEN_BUILD) { refuse(bytes, 0xa5); return; }
                     fake.screenOpen = bytes[6] === 1;
                     toPage(from(B.CLASS.SETTING, [0x42, 0x46, bytes[6]]));
+                    return;
+                }
+                if (number >= B.BAT.SETTINGS) {
+                    if (fake.build < B.SETTINGS_BUILD) refuse(bytes, 0xa5);
+                    else later(bytes, number, packetKind);
                     return;
                 }
                 if (number === B.BAT.STATUS) {
@@ -510,6 +568,75 @@
                 else if (!fake.dropSets) changeSetting(bytes, number);
             } else if (classByte === B.CLASS.SETTING) {
                 refuse(bytes, 0xa5);
+            }
+        }
+
+        /* The messages that B303 adds. */
+        function sendBatSettings() {
+            const v = fake.batSettings;
+            let on = 0;
+            for (let i = 0; i < 19; i += 1) on |= v[i] << i;
+            toPage(from(B.CLASS.SETTING, [0x42, 0x47, on >> 16, on >> 8 & 0xff, on & 0xff, v[32] | v[33] << 3 | v[34] << 5, v[35] >> 8, v[35] & 0xff, v[36], v[37] | v[38] << 4]));
+            const name = function (text) { return [text ? text.charCodeAt(0) : 0, text && text.length > 1 ? text.charCodeAt(1) : 0]; };
+            const offered = fake.batOffered;
+            toPage(from(B.CLASS.SETTING, [0x42, 0x48, offered >> 16, offered >> 8 & 0xff, offered & 0xff, fake.batListen | (fake.test.running ? 0x80 : 0)]
+                .concat(name(fake.batInputs[0]), name(fake.batInputs[1]))));
+        }
+        function changeBatSetting(number, value) {
+            const v = fake.batSettings;
+            const N = B.BAT_SETTING;
+            if (fake.test.running || number === N.REMOTE_CODE || v[number] === undefined) return;
+            if (number < 32) {
+                if (fake.batOffered >> number & 1) v[number] = value === 0 ? 0 : 1;
+                return;
+            }
+            const last = { 32: 4, 33: 2, 34: 5, 35: 950, 36: 36, 37: 4, 38: 5 }[number];
+            v[number] = Math.min(value, last);
+            const lowest = B.LOWEST_BAT_CALLS[v[N.LOWEST_BAT_CALL]];
+            v[N.HET_TUNING] = Math.max(Math.round(v[N.HET_TUNING] / 5) * 5, lowest * 10);
+            v[N.COMB_TUNING] = Math.max(v[N.COMB_TUNING], lowest);
+        }
+        function endTest() {
+            clearInterval(testTimer);
+            fake.test.running = false;
+            if (fake.test.done === 0) return;
+            fake.test.logs = (fake.test.logs + 1) & 0xff;
+            fake.test.length = TEST_LOG.length;
+        }
+        function later(bytes, number, packetKind) {
+            const test = fake.test;
+            if (number === B.BAT.SETTINGS) {
+                if (!fake.screenOpen) { refuse(bytes, 0xa5); return; }
+                if (fake.dropBatSets) return;
+                if (packetKind === B.KIND.SET) changeBatSetting(bytes[6], bytes[8] << 8 | bytes[9]);
+                timers.push(setTimeout(sendBatSettings, 60));
+            } else if (number === B.BAT.CPU_TEST) {
+                /* The answer has the state before a start or stop is carried out. The log starts
+                   at an odd place, as it can after another one. */
+                toPage(from(B.CLASS.SETTING, [0x42, 0x49, (test.running ? 1 : 0) | (fake.screenOpen ? 2 : 0), test.running ? test.done : 0, test.running ? test.rows : 0,
+                    test.logs, 0, test.length > 0 ? LOG_AT : 0, test.length >> 8, test.length & 0xff]));
+                if (packetKind !== B.KIND.SET || !fake.screenOpen) return;
+                if (bytes[6] === 1 && !test.running) {
+                    test.running = true;
+                    test.done = 0;
+                    test.rows = bytes[7] & 2 ? 22 : 44;
+                    testTimer = setInterval(function () {
+                        test.done += 1;
+                        if (test.done === test.rows) endTest();
+                    }, fake.testRowMs);
+                    timers.push(testTimer);
+                } else if (bytes[6] === 0 && test.running) {
+                    endTest();
+                }
+            } else {
+                const address = new DataView(Uint8Array.from(bytes).buffer).getUint32(6);
+                const length = Math.min(B.READ_BYTES, bytes[10] << 8 | bytes[11]) & ~3;
+                fake.reads.push([address, length]);
+                const payload = [];
+                if (!fake.refuseReads && address % 4 === 0 && address >= B.CPU_LOG) {
+                    for (let i = 0; i < length; i += 1) payload.push(TEST_LOG.charCodeAt(address - B.CPU_LOG - LOG_AT + i) || 0);
+                }
+                toPage(from(B.CLASS.PAYLOAD, [B.MEMORY, 0].concat(u32(address), [0, 0, 0, payload.length])), payload);
             }
         }
 
@@ -690,6 +817,7 @@
         const ROWS = 53;
         const TOP = 960;
         let streamBits = 0;
+        let testTimer = null;
         let columnNumber = 65520;
         let tick = 0;
         let calls = 0;

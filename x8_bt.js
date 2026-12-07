@@ -5,7 +5,8 @@
    Android app (Portacapture Control 2.0.0), whose behaviour the connection copies: flow
    control with credits, every write with response, no answer to the keep-alive, and the
    same first requests. Connecting, the lock, settings, buttons, recording and the file list
-   have been used with an AK-BT1 and bat firmware B298. Deleting a file has not been tried.
+   have been used with an AK-BT1 and bat firmware B298 or B302. The bat settings and the CPU test,
+   which B303 adds, have not.
    docs/BLUETOOTH.md in the oversample-tascam-firmware repository describes the protocol.
    The notes behind it are beside it in docs/bluetooth/: link.md, messages.md, settings.md
    and app.md (what TASCAM's app does). tools/test_x8_bt.mjs tests the framing and the
@@ -41,18 +42,39 @@
     const INFO_DEVICE = 0x02;
     const PAYLOAD = { INFO: 0x00, METERS: 0x30, FILE_NAME: 0x32, CAUTION: 0x33, ERROR: 0x34, CONFIRM: 0x39 };
 
-    /* Bat firmware B298 and later answers these three message numbers in the settings class.
+    /* Bat firmware B298 and later answers STATUS, COMMAND, LOCATION, UNLOCK and STREAM in the
+       settings class, and later builds the rest.
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
-    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246 };
+    const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246,
+        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a };
     /* The first build that answers BAT.SCREEN. From this build PLAY over Bluetooth plays or
        pauses the current file in MANUAL; in earlier builds it swaps between BAT DETECTOR's
        screen and MANUAL's, as the X8's own PLAY button does. */
     const SCREEN_BUILD = 301;
+    /* The first build that answers BAT.SETTINGS, CPU_TEST and READ. */
+    const SETTINGS_BUILD = 303;
+    /* BAT DETECTOR's settings, by the numbers of BAT.SETTINGS. Those below 32 are switches. */
+    const BAT_SETTING = {
+        MIX_FILE: 0, GUANO: 1, PAUSE_WITH_REC: 2, MUTE_WHILE_RECORDING: 3, SPEAKER: 4, BATTERIES_ON_WEAK_USB: 5,
+        CLOCK_FROM_CHIMES: 6, PHONE_REMOTE: 7, TUNE_COMB: 8, FASTER_RETURN: 9, LATER_LOW_GAIN: 10, BACKLIGHT_OFF: 11,
+        DEBUG_INFO: 12, FREEZE_SCREEN: 13, MARK_BATS: 14, MARK_TONES: 15, MARK_AUDIBLE: 16, MARK_CLICKS: 17, REMOTE_CODE: 18,
+        LOWEST_BAT_CALL: 32, AUTO_VOLUME: 33, LISTEN_TO: 34, HET_TUNING: 35, COMB_TUNING: 36, FD_DIVISION: 37, TE_FACTOR: 38
+    };
+    const SWITCH_COUNT = 19;
+    /* The values that LOWEST_BAT_CALL (kHz), FD_DIVISION and TE_FACTOR count along. */
+    const LOWEST_BAT_CALLS = [14, 16, 18, 20, 25];
+    const FD_DIVISIONS = [4, 8, 10, 16, 20];
+    const TE_FACTORS = [5, 8, 10, 16, 20, 32];
+    /* Where the CPU test's log is in the X8's memory, and the most bytes in one read. */
+    const CPU_LOG = 0x87efb000;
+    const READ_BYTES = 200;
     /* What BAT DETECTOR took a detection to be. */
     const BAT_KIND = { TONE: 0, BROADBAND: 1, TOO_LOW: 2, AUDIBLE: 3, SINGLE: 4, BAT_CALL: 5 };
     /* The payload-class command of the bat firmware's waterfall. */
     const WATERFALL = 0xb0;
+    /* The payload-class command of an answer to BAT.READ. */
+    const MEMORY = 0xb1;
     /* The X8's answers to an unlock. TIME_NOT_LATER: the unlock's time was not after the
        last accepted unlock's, so it is sent again with the time now. */
     const UNLOCK = { WRONG_CODE: 0, UNLOCKED: 1, TIME_NOT_LATER: 2, NO_CODE_NEEDED: 3 };
@@ -473,6 +495,39 @@
             u16(utcOffsetMinutes & 0xffff), [id[6], id[7]]));
     }
 
+    /* Asks for every bat setting. The X8 answers with a 'bat-settings' packet and then a
+       'bat-offered' packet, and with the same two after a set. */
+    function batSettings() {
+        return getSetting(BAT.SETTINGS);
+    }
+
+    /* One of BAT_SETTING with its new value. */
+    function setBatSetting(number, value) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.SETTINGS).concat([number, 0], u16(value)));
+    }
+
+    /* Asks how far the CPU test is. */
+    function cpuTest() {
+        return getSetting(BAT.CPU_TEST);
+    }
+
+    /* Starts the CPU test: with or without synthetic bat calls, and the second pass that
+       records a take. The X8 answers with the state before the start. */
+    function startCpuTest(calls, record) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.CPU_TEST).concat([1, (calls ? 0 : 1) | (record ? 0 : 2)]));
+    }
+
+    function stopCpuTest() {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.CPU_TEST).concat([0, 0]));
+    }
+
+    /* Asks for bytes of the X8's memory: the CPU test's log, or any memory with the X8's remote
+       code in use. `address` and `length` are multiples of 4, and `length` at most READ_BYTES. */
+    function readMemory(address, length) {
+        return packet(CLASS.SETTING, KIND.GET, u16(BAT.READ).concat(
+            [(address >>> 24) & 0xff, (address >>> 16) & 0xff, (address >>> 8) & 0xff, address & 0xff], u16(length)));
+    }
+
     /* Low byte first, as TASCAM's app reads it. */
     function utf16(bytes) {
         let text = '';
@@ -547,6 +602,41 @@
                     lengthMs: readU16(bytes, 12) / 12
                 };
             }
+            if (number === BAT.SETTINGS) {
+                /* Every setting's value, by the numbers of BAT_SETTING. */
+                const switches = bytes[6] << 16 | bytes[7] << 8 | bytes[8];
+                const values = {};
+                for (let i = 0; i < SWITCH_COUNT; i += 1) values[i] = switches >>> i & 1;
+                values[BAT_SETTING.LOWEST_BAT_CALL] = bytes[9] & 7;
+                values[BAT_SETTING.AUTO_VOLUME] = bytes[9] >> 3 & 3;
+                values[BAT_SETTING.LISTEN_TO] = bytes[9] >> 5;
+                values[BAT_SETTING.HET_TUNING] = readU16(bytes, 10);
+                values[BAT_SETTING.COMB_TUNING] = bytes[12];
+                values[BAT_SETTING.FD_DIVISION] = bytes[13] & 0x0f;
+                values[BAT_SETTING.TE_FACTOR] = bytes[13] >> 4;
+                return { type: 'bat-settings', values: values };
+            }
+            if (number === BAT.OFFERED) {
+                return {
+                    type: 'bat-offered',
+                    /* Bit n: the X8 offers switch n. */
+                    switches: bytes[6] << 16 | bytes[7] << 8 | bytes[8],
+                    /* The values of LISTEN_TO that can be chosen now. */
+                    listen: [0, 1, 2, 3, 4, 5].filter(function (choice) { return bytes[9] >> choice & 1; }),
+                    testing: (bytes[9] & 0x80) !== 0,
+                    /* The names of the inputs that are on: at most two. */
+                    inputs: [bytes.slice(10, 12), bytes.slice(12, 14)].map(ascii).filter(Boolean)
+                };
+            }
+            if (number === BAT.CPU_TEST) {
+                return {
+                    type: 'cpu-test', running: (bytes[6] & 1) !== 0, detectorOpen: (bytes[6] & 2) !== 0,
+                    done: bytes[7], rows: bytes[8],
+                    /* A count of logs since power-on, which wraps at 256, and where the latest
+                       one is, in bytes after CPU_LOG. */
+                    logs: bytes[9], logStart: readU16(bytes, 10), logLength: readU16(bytes, 12)
+                };
+            }
             return {
                 type: 'setting', number: readU16(bytes, 4),
                 values: [readU16(bytes, 6), readU16(bytes, 8), readU16(bytes, 10), readU16(bytes, 12)]
@@ -613,6 +703,8 @@
                 for (let i = 0; i < count; i += 1) columns.push(payload.slice(i * rows, (i + 1) * rows));
                 return { type: 'waterfall', lastColumn: readU16(bytes, 6), rows: rows, columnMs: bytes[9], topHz: readU16(bytes, 10) * 100, columns: columns };
             }
+            /* No bytes: the X8 does not let this connection read there. */
+            if (command === MEMORY) return { type: 'memory', address: readU32(bytes, 6), bytes: payload };
             return { type: 'payload', command: command, payload: payload };
         }
         return { type: 'other', bytes: bytes };
@@ -870,6 +962,9 @@
         SETTING_DATE_TIME: SETTING_DATE_TIME, setDateTime: setDateTime,
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
+        SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
+        batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
+        CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,
         BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,

@@ -100,7 +100,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .hint { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
 .hint.result { color: var(--text); font-variant-numeric: tabular-nums; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 /* The X8 tab's location: how accurate this device says it is, and how it is updated. */
 .hint.accuracy { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 .hint.accuracy + .location-buttons { margin-top: 12px; }
@@ -322,6 +322,8 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .choice.setting[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
 .choice.setting[data-count="4"] { grid-template-columns: repeat(4, 1fr); }
 .choice.setting label.asked span { border-style: dashed; border-color: var(--accent); }
+.choice.setting[data-count="5"] { grid-template-columns: repeat(5, 1fr); }
+.choice.setting[data-count="6"] { grid-template-columns: repeat(6, 1fr); }
 [aria-busy="true"] { opacity: 0.6; }
 .setting-note { margin: -4px 0 12px; color: var(--rec); font-weight: 600; }
 .setting-note.wide { grid-column: 1 / -1; margin: 0; }
@@ -425,3 +427,24 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .fall-foot { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 0 30px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .fall-key-bar { display: inline-block; width: 56px; height: 8px; border: 1px solid var(--line); border-radius: 2px; vertical-align: middle; }
 .fall-under { min-height: 1.45em; margin: 0 0 0 30px; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* BAT DETECTOR's settings. Each switch has the X8's own line under it, level with its name. */
+.switch-row { margin: 0 0 6px; }
+.switch-row[hidden] { display: none; }
+.switch-row .check { min-height: 30px; }
+.switch-row .hint { margin: 0 0 8px 28px; }
+.switch-row .setting-note { margin: 0 0 8px 28px; }
+.menu .choice.setting + .hint { margin-top: -6px; }
+/* The tuning of the listening mode, between its buttons and Set X8 clock. The value has room
+   for COMB's three frequencies. */
+#bt-tuning { margin: 4px 0 0; }
+.tuning-line { grid-template-columns: auto minmax(0, 1fr); }
+.tuning-line .slider { grid-template-columns: minmax(0, 1fr) 7.6em; }
+#bt-tuning .choice.setting { margin: 0 0 12px; }
+/* The CPU test, after the Tests page's switches. Its results are the X8's text table, 130 or so
+   characters wide, which scrolls sideways in its own box. */
+.cpu-test h4 { margin: 16px 0 4px; font-size: inherit; }
+.cpu-test progress { display: block; width: 100%; margin: 8px 0 0; accent-color: var(--accent); }
+.cpu-test progress[hidden] { display: none; }
+.cpu-results pre { max-height: 360px; margin: 4px 0 12px; padding: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; line-height: 1.4; }
+.cpu-results pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

@@ -272,9 +272,14 @@
         let streamBits = 0;
         let streamRefused = false;
 
+        /* BAT DETECTOR's own settings and its CPU test (x8_bt_bat_settings.js). While the test
+           runs nothing else is asked of the X8. */
+        const batSettings = window.X8BluetoothBatSettings.setUp(element('bt-tuning'), element('bt-bat-settings'), request, function () { show(); });
+
         function clearLive() {
             bats.reset();
             settings.reset();
+            batSettings.reset();
             files.reset();
             setText('bt-transport', TEXT.none);
             element('bt-transport').dataset.state = '';
@@ -351,7 +356,7 @@
                open it stay on. */
             const closed = present && !batStatus.screenOpen;
             section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) {
-                command.disabled = busy || (closed && command.dataset.screen === undefined);
+                command.disabled = busy || batSettings.testing() || (closed && command.dataset.screen === undefined);
             });
             /* The listening mode the X8 reports is marked on its own button. */
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
@@ -365,7 +370,7 @@
            and when a box changes. A new connection starts with both off on the X8. */
         function askForStream() {
             if (linkState !== 'connected' || lock !== 'open' || bat !== 'present' || streamRefused) return;
-            const wanted = bats.wanted();
+            const wanted = batSettings.testing() ? { detections: false, waterfall: false } : bats.wanted();
             const bits = (wanted.detections ? 1 : 0) | (wanted.waterfall ? 2 : 0);
             if (bits === streamBits) return;
             streamBits = bits;
@@ -434,6 +439,8 @@
                 files.packet(parsed);
             } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.FILE) {
                 files.packet(parsed);
+            } else if (parsed.type === 'bat-settings' || parsed.type === 'bat-offered') {
+                batSettings.packet(parsed);
             } else if (parsed.type === 'battery') {
                 showBattery(parsed.level);
             } else if (parsed.type === 'popup') {
@@ -441,6 +448,7 @@
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
                 batStatus = parsed;
+                batSettings.show(parsed);
                 show();
             } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.BUTTON) {
                 const name = TEXT.buttonName(Object.keys(B.BUTTON).find(function (key) { return B.BUTTON[key] === parsed.number; }) || 'Button');
@@ -466,6 +474,7 @@
             busy = false;
             clearInterval(statusTimer);
             waits.slice().forEach(function (wait) { wait.done(null); });
+            batSettings.reset();
             show();
         }
 
@@ -553,8 +562,11 @@
             /* Keeps the listening mode, the BAT DETECTOR note and the code's line current.
                A command asks for the status itself while it waits for its result. */
             statusTimer = setInterval(function () {
-                if (busy || bat === 'absent') return;
-                if (bat === 'present') send(B.batStatus()).catch(function () {});
+                if (busy || bat === 'absent' || batSettings.testing()) return;
+                if (bat === 'present') {
+                    send(B.batStatus()).catch(function () {});
+                    batSettings.poll();
+                }
                 else checkBat(mine);
             }, STATUS_EVERY_MS);
         }
