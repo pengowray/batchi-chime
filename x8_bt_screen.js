@@ -1,9 +1,11 @@
 'use strict';
 
 /* The X8 screen group of the X8 Bluetooth tab: a picture of the X8's screen, which is also where
-   to touch it. A press, a drag and a lift on the picture are sent as a finger on the screen, and a
-   new picture is read after the lift. It needs bat firmware B305 or later with Remote code on,
-   because a touch can do everything that a finger can.
+   to touch it. With the checkbox on, a press, a drag and a lift on the picture are sent as a finger
+   on the screen, and a new picture is read after the lift. The checkbox is off when the page loads
+   and after each disconnect, so a finger that scrolls the page over the picture touches nothing.
+   The group needs bat firmware B305 or later with Remote code on, because a touch can do
+   everything that a finger can.
 
    x8_bt_tab.js calls X8BluetoothScreen.setUp once. Pictures and taps have been used with a real X8:
    a picture takes 4 to 9 s. */
@@ -13,7 +15,7 @@
     const TEXT = {
         heading: 'X8 screen',
         refresh: 'Refresh',
-        hint: 'Tap or drag on the picture to touch the X8’s screen.',
+        touches: 'Send taps and drags on the picture to the X8',
         picture: 'The X8’s screen',
         needsCode: 'On the X8, turn on Remote code in SETTINGS, Phone tab.',
         reading: function (percent) { return 'Reading the screen: ' + percent + '%'; },
@@ -66,8 +68,11 @@
         const state = make('p', 'hint');
         state.setAttribute('role', 'status');
         bar.append(refresh, state);
-        const hint = make('p', 'hint', TEXT.hint);
-        body.append(hint, canvas, bar);
+        const touches = make('label', 'check');
+        const touchesOn = make('input');
+        touchesOn.type = 'checkbox';
+        touches.append(touchesOn, ' ' + TEXT.touches);
+        body.append(touches, canvas, bar);
         group.append(needsCode, body);
         container.append(group);
         const context = canvas.getContext('2d');
@@ -141,7 +146,7 @@
         }
 
         canvas.addEventListener('pointerdown', function (event) {
-            if (!usable() || down !== null || event.button !== 0) return;
+            if (!usable() || !touchesOn.checked || down !== null || event.button !== 0) return;
             event.preventDefault();
             canvas.setPointerCapture(event.pointerId);
             /* The picture being read is out of date once the screen is touched. */
@@ -168,6 +173,11 @@
         canvas.addEventListener('pointerup', lift);
         canvas.addEventListener('pointercancel', lift);
 
+        /* While locked, a drag over the picture scrolls the page as it does anywhere else. */
+        function lock() {
+            canvas.classList.toggle('locked', testing || !touchesOn.checked);
+        }
+        touchesOn.addEventListener('change', lock);
         refresh.addEventListener('click', read);
         group.addEventListener('toggle', function () {
             if (group.open) read();
@@ -185,8 +195,8 @@
             }
             status = newStatus;
             testing = isTesting;
-            canvas.classList.toggle('locked', testing);
-            hint.hidden = testing;
+            touchesOn.disabled = testing;
+            lock();
             container.hidden = status === null || status.build < B.PICTURE_BUILD;
             needsCode.hidden = status !== null && status.codeNeeded;
             body.hidden = !needsCode.hidden;
@@ -202,6 +212,7 @@
             context.clearRect(0, 0, B.SCREEN.WIDTH, B.SCREEN.HEIGHT);
             canvas.classList.remove('old');
             say('');
+            touchesOn.checked = false;
             show(null, false);
         }
 
