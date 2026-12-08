@@ -970,6 +970,7 @@
        first, and the browser's chooser opens only when that fails. The chooser needs a
        recent tap, so after a long failed try it can be refused; the caller then asks again
        without the id.
+       `options.knownOnly` fails in place of opening the chooser, for a call that no tap started.
        `options.credits: false` leaves out the flow control (see link).
        Returns { send(packets), disconnect(), name, id, chosen }: `id` is the device's id
        for a later visit, and `chosen` is true when the chooser was used.
@@ -977,6 +978,7 @@
     async function connect(handlers, options) {
         const useCredits = !(options && options.credits === false);
         const known = await connectKnown(options && options.deviceId);
+        if (!known && options && options.knownOnly) throw Object.assign(new Error('The X8 did not answer'), { name: 'NetworkError' });
         /* TASCAM's app picks the device by these two exact names and does not look at the
            advertised services. The service filter is for an adapter with another name. */
         const device = known ? known.device : await root.navigator.bluetooth.requestDevice({

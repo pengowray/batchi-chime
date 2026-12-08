@@ -22,6 +22,7 @@
         connecting: 'Connecting…',
         connected: function (name) { return name ? 'Connected to ' + name : 'Connected'; },
         lost: 'Connection lost: press Connect to X8.',
+        reconnecting: 'Connection lost. Reconnecting…',
         notReached: 'X8 not found. Press Connect to X8 again to pick it from the browser\u2019s list.',
         noBluetooth: 'This device\u2019s Bluetooth is off or missing. Turn it on, or check that its USB adapter is plugged in.',
         failed: function (message) { return 'Could not connect: ' + message + ' Try again.'; },
@@ -111,6 +112,10 @@
        waits this long at most for the location. */
     const LOCATION_WAIT_MS = 3000;
 
+    /* Tries to reach an X8 again after its connection dropped, and the wait between them. A
+       try itself takes up to x8_bt.js's KNOWN_TRIES_MS. */
+    const RECONNECT_TRIES = 4;
+    const RECONNECT_GAP_MS = 1500;
     const element = function (id) { return document.getElementById(id); };
 
     function setUp(shared) {
@@ -149,7 +154,12 @@
 
         /* One connection's state. `link` is null when not connected. */
         let link = null;
-        let linkState = 'none'; /* none, connecting, connected, lost, failed, unreached, no-bluetooth */
+        let linkState = 'none'; /* none, connecting, connected, reconnecting, lost, failed, unreached, no-bluetooth */
+        /* A connection that dropped by itself is opened again without a press: Chrome on a phone
+           ends a page's connection whenever the page is hidden. True from the drop until the X8
+           is connected again, the tries run out or the user presses the button. */
+        let reconnectWanted = false;
+        let reconnectTries = 0;
         let failure = '';
         /* Goes up at each connect and disconnect, so that a wait which began on an earlier
            connection can tell and stop. */
@@ -305,12 +315,14 @@
             const state = element('bt-link');
             const target = devices.selected();
             state.textContent = connected ? TEXT.connected(target && target.bluetoothId === connectedId ? target.name : link.name) : linkState === 'connecting' ? TEXT.connecting
-                : linkState === 'lost' ? TEXT.lost : linkState === 'unreached' ? TEXT.notReached
+                : linkState === 'reconnecting' ? TEXT.reconnecting : linkState === 'lost' ? TEXT.lost : linkState === 'unreached' ? TEXT.notReached
                 : linkState === 'no-bluetooth' ? TEXT.noBluetooth : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
             state.classList.toggle('error', ['lost', 'failed', 'unreached', 'no-bluetooth'].includes(linkState));
             const button = element('bt-connect');
-            button.textContent = connected ? TEXT.disconnect : TEXT.connect;
-            button.classList.toggle('primary', !connected);
+            /* While reconnecting, the button stops the tries. */
+            const linked = connected || linkState === 'reconnecting';
+            button.textContent = linked ? TEXT.disconnect : TEXT.connect;
+            button.classList.toggle('primary', !linked);
             button.disabled = linkState === 'connecting';
             /* Until the X8 lets the connection in, its buttons and state are not shown: the
                X8 would drop every press. */
@@ -576,21 +588,38 @@
             }, STATUS_EVERY_MS);
         }
 
-        async function connect() {
+        /* `again` is a try that no press started, after a dropped connection: it uses no chooser. */
+        async function connect(again) {
             session += 1;
             const mine = session;
-            linkState = 'connecting';
+            if (!again) reconnectWanted = false;
+            linkState = again ? 'reconnecting' : 'connecting';
             show();
             const target = devices.selected();
-            const deviceId = target && target.bluetoothId && !chooserNext ? target.bluetoothId : null;
+            const deviceId = target && target.bluetoothId && (again || !chooserNext) ? target.bluetoothId : null;
             let opened;
             try {
                 opened = await B.connect({
                     packet: function (parsed) { if (mine === session) onPacket(parsed); },
                     /* This also follows a pressed Disconnect, which has moved the session on. */
-                    disconnected: function () { if (mine === session) endLink('lost'); }
-                }, { credits: !query.has('x8-no-credits'), deviceId: deviceId });
+                    disconnected: function () {
+                        if (mine !== session) return;
+                        endLink('lost');
+                        reconnectWanted = true;
+                        reconnectTries = 0;
+                        reconnect();
+                    }
+                }, { credits: !query.has('x8-no-credits'), deviceId: deviceId, knownOnly: Boolean(again) });
             } catch (error) {
+                if (again) {
+                    if (mine !== session) return;
+                    reconnectTries += 1;
+                    linkState = 'lost';
+                    if (reconnectTries >= RECONNECT_TRIES) reconnectWanted = false;
+                    show();
+                    if (reconnectWanted) setTimeout(function () { if (mine === session) reconnect(); }, RECONNECT_GAP_MS);
+                    return;
+                }
                 /* Without an adapter, each try fails as if the X8 were away. */
                 const available = await B.available();
                 chooserNext = deviceId !== null && available;
@@ -610,6 +639,7 @@
                 return;
             }
             chooserNext = false;
+            reconnectWanted = false;
             link = opened;
             linkState = 'connected';
             if (opened.id) {
@@ -629,9 +659,22 @@
 
         function disconnect() {
             const open = link;
+            reconnectWanted = false;
             endLink('none');
             if (open) open.disconnect();
         }
+
+        /* Tries the X8 that dropped again, now or when the page is next shown. */
+        function reconnect() {
+            const target = devices.selected();
+            if (!reconnectWanted || linkState !== 'lost' || document.hidden) return;
+            if (!target || !target.bluetoothId) {
+                reconnectWanted = false;
+                return;
+            }
+            connect(true);
+        }
+        document.addEventListener('visibilitychange', reconnect);
 
         const delay = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
 
@@ -724,7 +767,7 @@
         });
 
         element('bt-connect').addEventListener('click', function () {
-            if (linkState === 'connected') disconnect();
+            if (linkState === 'connected' || linkState === 'reconnecting') disconnect();
             else connect();
         });
         section.querySelectorAll('[data-button]').forEach(function (button) {
