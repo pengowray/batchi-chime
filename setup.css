@@ -255,6 +255,13 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
    counter still. */
 .transport { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .transport [data-state="recording"] { color: var(--rec); }
+/* The state, the input levels and the take's time stay in view while the tab scrolls, so a take
+   that is still recording shows from anywhere on the page. */
+.transport { position: sticky; top: 0; z-index: 2; margin: 0 -4px 8px; padding: 6px 4px; background: var(--bg); }
+.mini-meters { display: flex; align-items: flex-end; gap: 3px; height: 24px; margin: 0 12px 0 auto; align-self: center; }
+.mini-meters span { display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--line) 35%, transparent); }
+.mini-meters i { width: 100%; border-radius: 1px; background: var(--accent); }
+.mini-meters .overload i { background: var(--rec); }
 /* The X8's own button names, but the X8 stops with its HOME button, so that one says STOP
    with HOME under it. */
 .x8-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }

@@ -211,6 +211,16 @@
             }
         });
 
+        /* The six inputs again, small, in the row that stays in view while the tab scrolls. */
+        const miniMeters = [];
+        for (let i = 0; i < 6; i += 1) {
+            const track = document.createElement('span');
+            const bar = document.createElement('i');
+            track.append(bar);
+            element('bt-mini-meters').append(track);
+            miniMeters.push({ track: track, bar: bar });
+        }
+
         function setText(id, text) {
             const target = element(id);
             if (target.textContent !== text) target.textContent = text;
@@ -229,6 +239,10 @@
         }
 
         function showLevels(levels, overload) {
+            miniMeters.forEach(function (meter, i) {
+                meter.bar.style.height = levels !== null ? Math.min(99, levels[i]) / 99 * 100 + '%' : '0';
+                meter.track.classList.toggle('overload', levels !== null && Boolean(overload[i]));
+            });
             meters.forEach(function (meter, i) {
                 const known = levels !== null;
                 const over = known && i < 6 && overload[i];
