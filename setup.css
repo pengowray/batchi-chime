@@ -200,7 +200,10 @@ h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 .choice.below-field { margin: 12px 0 16px; }
 
 /* The X8's own mode names, in the order of its mode buttons. */
-.mode-buttons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.mode-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+/* Stop, Standby and Record: where the recorder is now is the marked one. Standby is left out when the
+   X8's REC PAUSE is off, because the X8 then has no standby. */
+.recorder-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 8px 0 16px; }
 .mode-buttons + .status { margin-top: 8px; }
 
 /* Setup help and the chime test are needed once or rarely, so they are closed until asked for.

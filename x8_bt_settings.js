@@ -498,7 +498,8 @@
         }
 
         redrawAll();
-        return { packet: packet, reset: reset };
+        /* A setting's value by its key (x8_bt.js), or undefined before the X8 has sent it. */
+        return { packet: packet, reset: reset, value: function (key) { return values[key + ':0']; } };
     }
 
     window.X8BluetoothSettings = { setUp: setUp };

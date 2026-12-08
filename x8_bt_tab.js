@@ -119,6 +119,9 @@
     /* A connection that lasted this long starts the count of tries again. A shorter one does
        not, so an X8 at the edge of range is not tried without end. */
     const RECONNECT_STABLE_MS = 60000;
+    /* From a stop to the press of REC for standby: longer than the 1 s after which the bat
+       firmware presses REC itself when the mix is muted while stopped. */
+    const STANDBY_AFTER_STOP_MS = 2500;
     const element = function (id) { return document.getElementById(id); };
 
     function setUp(shared) {
@@ -333,6 +336,14 @@
             return linkState === 'reconnecting' || (linkState === 'lost' && reconnectWanted && !document.hidden);
         }
 
+        function markRecorder() {
+            const now = element('bt-transport').dataset.state;
+            element('bt-stop').setAttribute('aria-pressed', String(now === 'stopped'));
+            element('bt-standby').setAttribute('aria-pressed', String(now === 'standby'));
+            element('bt-start').setAttribute('aria-pressed', String(now === 'recording'));
+            element('bt-standby').hidden = settings.value('recPause') !== 1;
+        }
+
         function show() {
             const connected = linkState === 'connected';
             const state = element('bt-link');
@@ -398,6 +409,9 @@
             section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) {
                 command.disabled = busy || batSettings.testing() || (closed && command.dataset.screen === undefined);
             });
+            /* Where the recorder is now is marked. Standby needs the X8's REC PAUSE on: with it
+               off, one press of REC starts a take. */
+            markRecorder();
             /* The listening mode the X8 reports is marked on its own button. */
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
                 modeButton.setAttribute('aria-pressed', String(present && !closed && Number(modeButton.dataset.mode) === batStatus.mode));
@@ -455,6 +469,8 @@
         }
 
         function onPacket(parsed) {
+            /* After this packet, whichever it is: the state and REC PAUSE both come in packets. */
+            setTimeout(markRecorder, 0);
             if (parsed.type === 'transport') {
                 setText('bt-transport', TEXT.transport[parsed.state] || TEXT.transportOther(parsed.code));
                 element('bt-transport').dataset.state = parsed.state;
@@ -841,7 +857,33 @@
         element('bt-clock').addEventListener('click', function () { command(element('bt-clock').textContent, C.SET_CLOCK, 0); });
         /* The argument is the Headphones while recording choice: 0 the X8's setting, 1 muted, 2 playing. */
         element('bt-start').addEventListener('click', function () { command(element('bt-start').textContent, C.START, shared.muteChoice()); });
-        element('bt-stop').addEventListener('click', function () { command(element('bt-stop').textContent, C.STOP, 0); });
+        /* One press of an X8 button for a recorder button, with the result in the commands' line. */
+        function pressFor(name, key) {
+            shared.showStatus(panel, '');
+            return send(B.pressButton(B.BUTTON[key])).catch(function () { shared.showStatus(panel, TEXT.notSent(name), true); });
+        }
+        const recorderState = function () { return element('bt-transport').dataset.state; };
+        /* The bat firmware's stop command answers "already stopped" in standby, so standby is
+           left with the X8's own STOP button. */
+        element('bt-stop').addEventListener('click', function () {
+            const name = element('bt-stop').textContent;
+            if (recorderState() === 'standby') pressFor(name, 'HOME');
+            else command(name, C.STOP, 0);
+        });
+        /* Standby is one press of REC from stopped. From a take it is a stop first. The bat
+           firmware may then go to standby by itself, 1 s after the stop, so the page waits
+           longer than that and presses REC only if the X8 is still stopped. */
+        element('bt-standby').addEventListener('click', async function () {
+            const name = element('bt-standby').textContent;
+            const mine = session;
+            if (recorderState() === 'standby') return;
+            if (recorderState() !== 'stopped') {
+                await command(name, C.STOP, 0);
+                await delay(STANDBY_AFTER_STOP_MS);
+                if (mine !== session) return;
+            }
+            if (recorderState() === 'stopped') pressFor(name, 'REC');
+        });
         section.querySelectorAll('[data-mode]').forEach(function (button) {
             button.addEventListener('click', function () { command(TEXT.mode(button.textContent), C.LISTEN, Number(button.dataset.mode)); });
         });

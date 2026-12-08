@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=28">
+<link rel="stylesheet" href="setup.css?v=29">
 </head>
 <body>
 <main>
@@ -150,9 +150,10 @@
             <button class="command" type="button" data-screen="0">MANUAL</button>
           </div>
           <p class="note" id="bt-bat-note" role="status" hidden></p>
-          <div class="remote-buttons">
-            <button class="command" id="bt-start" type="button">Start recording</button>
-            <button class="command" id="bt-stop" type="button">Stop recording</button>
+          <div class="recorder-buttons" role="group" aria-label="Recorder">
+            <button class="command" id="bt-stop" type="button">Stop</button>
+            <button class="command" id="bt-standby" type="button" hidden>Standby</button>
+            <button class="command" id="bt-start" type="button">Record</button>
           </div>
           <div class="slot" data-slot="mute"></div>
           <h3 id="bt-modes-label">Listening mode</h3>
@@ -161,6 +162,7 @@
             <button class="command" type="button" data-mode="2">COMB</button>
             <button class="command" type="button" data-mode="3">FD</button>
             <button class="command" type="button" data-mode="4">TE</button>
+            <button class="command" type="button" data-mode="5">PITCH</button>
             <button class="command" type="button" data-mode="6">1:1</button>
           </div>
           <div id="bt-tuning" hidden></div>
@@ -331,12 +333,12 @@
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=3"></script>
 <script src="x8_bt.js?v=21"></script>
-<script src="x8_bt_settings.js?v=5"></script>
+<script src="x8_bt_settings.js?v=95"></script>
 <script src="x8_bt_files.js?v=3"></script>
 <script src="x8_bt_bats.js?v=2"></script>
 <script src="x8_bt_bat_settings.js?v=2"></script>
 <script src="x8_bt_screen.js?v=3"></script>
-<script src="x8_bt_tab.js?v=21"></script>
+<script src="x8_bt_tab.js?v=22"></script>
 <script src="setup.js?v=21"></script>
 </body>
 </html>
