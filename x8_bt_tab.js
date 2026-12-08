@@ -705,9 +705,13 @@
             if (opened.id) {
                 connectedId = opened.id;
                 /* The remembered id did not connect and the chooser gave another device: the
-                   user pressed Connect for the selected X8, so the new id replaces its old one. */
+                   user pressed Connect for the selected X8, so the new id replaces its old one.
+                   The chooser can open on the press after the one that tried the remembered id,
+                   so this goes by the selected X8's id and not by the id this press tried.
+                   Without it the X8 was added a second time with no Remote code (a phone, 2026-12-09). */
                 remembering = true;
-                if (deviceId && opened.chosen && opened.id !== deviceId && !devices.findByBluetoothId(opened.id)) devices.clearBluetoothId(target.id);
+                const oldId = target ? target.bluetoothId : null;
+                if (oldId && opened.chosen && opened.id !== oldId && !devices.findByBluetoothId(opened.id)) devices.clearBluetoothId(target.id);
                 devices.takeBluetoothDevice(opened.id, opened.name);
                 remembering = false;
             }
