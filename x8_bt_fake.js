@@ -49,6 +49,9 @@
         outOfRange: false,
         /* False: the browser has no Bluetooth adapter. */
         hasAdapter: true,
+        /* How many of the next connections give the page no notifications, as Chrome on
+           Linux sometimes does after a reconnect. */
+        silentConnections: 0,
         /* What the page asked of the browser, in order: 'chooser', 'getDevices',
            'watchAdvertisements', 'connect fake-x8-a'. */
         log: [],
@@ -205,12 +208,18 @@
         const self = new EventTarget();
         self.notifying = false;
         self.value = null;
+        self.deaf = false;
         self.startNotifications = function () {
             self.notifying = true;
             return Promise.resolve(self);
         };
+        self.stopNotifications = function () {
+            fake.log.push('stopNotifications');
+            self.notifying = false;
+            return Promise.resolve(self);
+        };
         self.notify = function (bytes) {
-            if (!self.notifying) return;
+            if (!self.notifying || self.deaf) return;
             self.value = new DataView(Uint8Array.from(bytes).buffer);
             self.dispatchEvent(new Event('characteristicvaluechanged'));
         };
@@ -355,6 +364,11 @@
             /* The first grant opens the port, and the adapter answers with its own. */
             giveCredits();
         });
+        if (fake.silentConnections > 0) {
+            fake.silentConnections -= 1;
+            fifo.deaf = true;
+            credits.deaf = true;
+        }
 
         /* The X8 puts 4 spare bytes after the 14, and a notification can end anywhere. Each
            notification uses one of the credits the page granted. */

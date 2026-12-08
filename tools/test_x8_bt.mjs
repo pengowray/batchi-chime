@@ -305,7 +305,7 @@ test('the settings table: every number once, and options as value and name', () 
     assert.deepEqual(B.SETTINGS.map((setting) => setting.key),
         ['app', 'sample', 'fileFormat', 'bitDepth', 'recPause', 'recGuide', 'preRec', 'dualRec', 'fileIncrement', 'autoRec',
             'autoRecStart', 'autoRecEnd', 'autoRecDelay', 'autoRecMode', 'lowCut', 'gainRange', 'micLine', 'mixerLevel', 'mixerPan', 'mixerMaster', 'speaker', 'micTrimL', 'micTrimR',
-            'msDecode', 'reverb', 'reverbType', 'reverbSource', 'reverbLevel', 'dateTime', 'metronomeTempo', 'metronomeBeat',
+            'cameraOutput', 'outputLevel', 'msDecode', 'reverb', 'reverbType', 'reverbSource', 'reverbLevel', 'dateTime', 'metronomeTempo', 'metronomeBeat',
             'metronomeAccent', 'metronomeSound', 'metronomeLevel']);
     for (const setting of B.SETTINGS) {
         if (setting.range) assert.ok(setting.range[0] < setting.range[1] && setting.range[1] <= 255);
@@ -539,9 +539,17 @@ test('a write that the browser refuses as already in progress is tried again, an
 });
 
 test('a remembered X8 that refuses the first connection is tried once more, without the chooser', async () => {
-    const characteristic = () => Object.assign(new EventTarget(), {
-        startNotifications: async () => {}, writeValueWithResponse: async () => {}
-    });
+    const characteristic = () => {
+        const self = Object.assign(new EventTarget(), {
+            startNotifications: async () => {},
+            /* The adapter answers the first grant with credits. */
+            writeValueWithResponse: async () => {
+                self.value = new DataView(Uint8Array.of(4).buffer);
+                self.dispatchEvent(new Event('characteristicvaluechanged'));
+            }
+        });
+        return self;
+    };
     const setUp = (refusals, watchAdvertisements) => {
         const asked = [];
         const server = { getPrimaryService: async () => ({ getCharacteristic: async () => characteristic() }) };
@@ -574,6 +582,52 @@ test('a remembered X8 that refuses the first connection is tried once more, with
             await assert.rejects(B.connect({}, { deviceId: 'known' }), /closed/);
             assert.deepEqual(asked, ['connect', 'connect', 'chooser']);
         }
+    } finally {
+        if (before) Object.defineProperty(globalThis, 'navigator', before); else delete globalThis.navigator;
+    }
+});
+
+test('a connection that gives no notifications is closed and made once more', async () => {
+    const asked = [];
+    let connections = 0;
+    /* `deaf`: the browser gives the page none of this connection's notifications. */
+    const characteristic = (deaf) => {
+        const self = Object.assign(new EventTarget(), {
+            startNotifications: async () => { asked.push('start'); },
+            stopNotifications: async () => { asked.push('stop'); },
+            writeValueWithResponse: async () => {
+                if (deaf) return;
+                self.value = new DataView(Uint8Array.of(4).buffer);
+                self.dispatchEvent(new Event('characteristicvaluechanged'));
+            }
+        });
+        return self;
+    };
+    const device = Object.assign(new EventTarget(), {
+        id: 'known', name: 'X8',
+        gatt: {
+            connect: async () => {
+                asked.push('connect');
+                connections += 1;
+                const deaf = connections === 1;
+                return { getPrimaryService: async () => ({ getCharacteristic: async () => characteristic(deaf) }) };
+            },
+            disconnect: () => { asked.push('disconnect'); device.dispatchEvent(new Event('gattserverdisconnected')); }
+        }
+    });
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth: { getDevices: async () => [device] } } });
+    try {
+        let dropped = 0;
+        const x8 = await B.connect({ disconnected: () => { dropped += 1; } }, { deviceId: 'known' });
+        assert.deepEqual(asked, ['connect', 'start', 'start', 'stop', 'stop', 'disconnect', 'connect', 'start', 'start']);
+        /* The connection that was replaced is not reported as a drop. */
+        assert.equal(dropped, 0);
+        /* A pressed Disconnect turns the notifications off first, and is reported. */
+        asked.length = 0;
+        await x8.disconnect();
+        assert.deepEqual(asked, ['stop', 'stop', 'disconnect']);
+        assert.equal(dropped, 1);
     } finally {
         if (before) Object.defineProperty(globalThis, 'navigator', before); else delete globalThis.navigator;
     }

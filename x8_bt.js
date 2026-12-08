@@ -981,7 +981,7 @@
        for a later visit, and `chosen` is true when the chooser was used.
        Callers use X8Bluetooth.connect, so a test can put another function there. */
     async function connect(handlers, options) {
-        const useCredits = !(options && options.credits === false);
+        await closing;
         const known = await connectKnown(options && options.deviceId);
         if (!known && options && options.knownOnly) throw Object.assign(new Error('The X8 did not answer'), { name: 'NetworkError' });
         /* TASCAM's app picks the device by these two exact names and does not look at the
@@ -991,6 +991,43 @@
             optionalServices: [SERVICE]
         });
         const server = known ? known.server : await device.gatt.connect();
+        let opened = await attach(device, server, handlers, options);
+        if (!await opened.heard(FIRST_NOTIFICATION_MS)) {
+            await opened.end(true);
+            await new Promise(function (resolve) { setTimeout(resolve, SILENT_RETRY_GAP_MS); });
+            opened = await attach(device, await within(KNOWN_CONNECT_WAIT_MS, device.gatt.connect()), handlers, options);
+        }
+        const current = opened;
+        return {
+            send: current.send,
+            disconnect: function () {
+                closing = current.end(false).catch(function () {});
+                return closing;
+            },
+            name: device.name || '', id: device.id || '', chosen: !known
+        };
+    }
+
+    /* Chrome on Linux sometimes gives a new connection no notifications, while the computer's
+       Bluetooth receives them from the X8 (2026-12-09, on the second connection of a page
+       load). The page then holds no credits and nothing it sends goes out. Turning the
+       notifications off and on again brought back FIFO's and not the credits already lost,
+       so a silent connection is closed and made once more.
+       An X8 sends its status twice a second without being asked, and its adapter answers
+       the first grant with credits, so a working connection is heard well inside this. */
+    const FIRST_NOTIFICATION_MS = 2500;
+    const SILENT_RETRY_GAP_MS = 1000;
+    const STOP_NOTIFICATIONS_WAIT_MS = 1000;
+    /* The end of the last connection: the next connect waits for it, so that the
+       disconnect it ends with cannot close the new connection. */
+    let closing = Promise.resolve();
+
+    /* Turns on the notifications of a connected X8 and opens the flow control.
+       Returns { send(packets), heard(ms), end(quiet) }. heard resolves true at the first
+       notification, or false after `ms`. end turns the notifications off and disconnects;
+       `quiet` leaves out handlers.disconnected, for a connection the caller replaces. */
+    async function attach(device, server, handlers, options) {
+        const useCredits = !(options && options.credits === false);
         const service = await server.getPrimaryService(SERVICE);
         const fifo = await service.getCharacteristic(FIFO);
         const credits = useCredits ? await service.getCharacteristic(CREDITS) : null;
@@ -1006,21 +1043,55 @@
             writeCredits: function (bytes) { return credits.writeValueWithResponse(bytes); }
         }, handlers, options);
 
-        fifo.addEventListener('characteristicvaluechanged', function (event) { x8.receive(chunk(event)); });
-        device.addEventListener('gattserverdisconnected', function () {
+        let any = false;
+        let quiet = false;
+        let firstHeard = function () {};
+        const first = new Promise(function (resolve) { firstHeard = resolve; });
+        const onFifo = function (event) { any = true; firstHeard(); x8.receive(chunk(event)); };
+        const onCredits = function (event) { any = true; firstHeard(); x8.credits(chunk(event)); };
+        const onDisconnected = function () {
+            device.removeEventListener('gattserverdisconnected', onDisconnected);
             x8.close();
-            if (handlers.disconnected) handlers.disconnected();
-        });
+            if (!quiet && handlers.disconnected) handlers.disconnected();
+        };
+        fifo.addEventListener('characteristicvaluechanged', onFifo);
+        device.addEventListener('gattserverdisconnected', onDisconnected);
 
         /* The app's order: Credits notifications, FIFO notifications, then the first grant. */
         if (credits) {
-            credits.addEventListener('characteristicvaluechanged', function (event) { x8.credits(chunk(event)); });
+            credits.addEventListener('characteristicvaluechanged', onCredits);
             await credits.startNotifications();
         }
         await fifo.startNotifications();
         await x8.open();
 
-        return { send: x8.send, disconnect: function () { device.gatt.disconnect(); }, name: device.name || '', id: device.id || '', chosen: !known };
+        /* Chrome on Linux can keep the notifications of a connection that has ended, and
+           give the next connection none. Turning them off before the disconnect is meant
+           to prevent that; whether it does has not been tried on an X8. */
+        async function end(quietly) {
+            quiet = Boolean(quietly);
+            const stop = function (characteristic) {
+                if (!characteristic || !characteristic.stopNotifications) return Promise.resolve();
+                return within(STOP_NOTIFICATIONS_WAIT_MS, characteristic.stopNotifications()).catch(function () {});
+            };
+            await stop(fifo);
+            await stop(credits);
+            if (quiet) {
+                fifo.removeEventListener('characteristicvaluechanged', onFifo);
+                if (credits) credits.removeEventListener('characteristicvaluechanged', onCredits);
+            }
+            device.gatt.disconnect();
+        }
+
+        return {
+            send: x8.send,
+            heard: function (ms) {
+                if (any) return Promise.resolve(true);
+                return Promise.race([first.then(function () { return true; }),
+                    new Promise(function (resolve) { setTimeout(function () { resolve(false); }, ms); })]);
+            },
+            end: end
+        };
     }
 
     root.X8Bluetooth = {

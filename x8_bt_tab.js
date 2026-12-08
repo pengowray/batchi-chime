@@ -665,8 +665,10 @@
                         if (Date.now() - connectedAt >= RECONNECT_STABLE_MS) reconnectTries = 0;
                         reconnectWanted = reconnectTries < RECONNECT_TRIES;
                         show();
-                        /* Straight after a drop the adapter often gives the next connection no
-                           credits (seen from a PC, 2026-12-08), so the first try waits too. */
+                        /* Straight after a drop the next connection often got no credits (seen
+                           from a PC, 2026-12-08), so the first try waits too. On 2026-12-09 that
+                           turned out to be Chrome on Linux giving the page no notifications;
+                           X8Bluetooth.connect now replaces such a connection. */
                         const now = session;
                         setTimeout(function () { if (now === session) reconnect(); }, RECONNECT_GAP_MS);
                     }
