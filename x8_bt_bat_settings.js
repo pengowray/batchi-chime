@@ -85,6 +85,12 @@
         silent: function (name) { return name + ': no answer from the X8. Not changed.'; },
         refused: function (name, reason) { return name + ': the X8 refused (' + reason + ').'; },
 
+        uartFix: 'UART fix',
+        uartFixHelp: 'How many times bat firmware B310 has stopped a UART fault that would freeze the X8, since power-on.',
+        uartFixRead: 'Read count',
+        uartFixCount: function (count) { return count + (count === 1 ? ' time' : ' times') + ' since power-on'; },
+        uartFixNotRead: 'Count not read. No answer from the X8.',
+        uartFixNeedsCode: 'On the X8, turn on Remote code in SETTINGS, Phone tab.',
         cpuTest: 'CPU test',
         cpuTestHelp: 'Runs every listening mode with Auto volume off and on, 8 s each. Lists CPU load and lost input.',
         calls: 'Add synthetic bat calls',
@@ -426,6 +432,36 @@
             draw();
             testChanged();
         }
+
+        /* The UART fix's count: one word of the X8's memory, which needs the Remote code. */
+
+        const fix = make('div', 'cpu-test');
+        const fixRead = make('button', 'plain', TEXT.uartFixRead);
+        fixRead.type = 'button';
+        const fixStatus = make('p', 'status one');
+        fixStatus.setAttribute('role', 'status');
+        fix.append(make('h4', '', TEXT.uartFix), make('p', 'hint', TEXT.uartFixHelp), fixRead, fixStatus);
+        groups.Tests.append(fix);
+        function sayFix(text, isError) {
+            setText(fixStatus, text);
+            fixStatus.classList.toggle('error', Boolean(isError));
+        }
+        draws.push(function () {
+            fix.hidden = status === null || status.build < B.UART_FIX_BUILD;
+            fixRead.disabled = running || readingLog || status === null || !status.codeNeeded;
+            if (status !== null && !status.codeNeeded) sayFix(TEXT.uartFixNeedsCode);
+            else if (fixStatus.textContent === TEXT.uartFixNeedsCode) sayFix('');
+        });
+        fixRead.addEventListener('click', async function () {
+            const mine = session;
+            sayFix('');
+            const part = await request(B.readMemory(B.UART_FIX_COUNT, 4), function (parsed) {
+                return (parsed.type === 'memory' && parsed.address === B.UART_FIX_COUNT) || (parsed.type === 'refused' && parsed.number === B.BAT.READ);
+            }, REPLY_WAIT_MS);
+            if (mine !== session) return;
+            if (part === null || part.type !== 'memory' || part.bytes.length < 4) sayFix(TEXT.uartFixNotRead, true);
+            else sayFix(TEXT.uartFixCount(new DataView(Uint8Array.from(part.bytes).buffer).getUint32(0, true)));
+        });
 
         function askTest(bytes) {
             return request(bytes || B.cpuTest(), reply('cpu-test', B.BAT.CPU_TEST), REPLY_WAIT_MS);

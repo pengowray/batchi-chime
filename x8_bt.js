@@ -56,6 +56,10 @@
     const SETTINGS_BUILD = 303;
     /* The first build that answers BAT.TOUCH and PICTURE. */
     const PICTURE_BUILD = 305;
+    /* The first build with the fix for the stock UART driver, and the address of the word in
+       which the fix counts how often it was used since power-on (a 4-byte memory read). */
+    const UART_FIX_BUILD = 310;
+    const UART_FIX_COUNT = 0x818300cc;
     /* BAT DETECTOR's settings, by the numbers of BAT.SETTINGS. Those below 32 are switches. */
     const BAT_SETTING = {
         MIX_FILE: 0, GUANO: 1, PAUSE_WITH_REC: 2, MUTE_WHILE_RECORDING: 3, SPEAKER: 4, BATTERIES_ON_WEAK_USB: 5,
@@ -1024,7 +1028,7 @@
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
-        PICTURE_BUILD: PICTURE_BUILD, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
+        PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, UART_FIX_COUNT: UART_FIX_COUNT, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
         CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,
         BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,

@@ -76,6 +76,8 @@
         /* Every memory read: [address, length]. `refuseReads` answers them without bytes. */
         reads: [],
         refuseReads: false,
+        /* What a read of the UART fix's count gives, on a fake whose build has the fix. */
+        uartFixCount: 0,
         /* Reads to leave without an answer, as the X8 does while a take's files close. */
         dropReads: 0,
         /* How long after a test its log is there. */
@@ -652,7 +654,9 @@
                     return;
                 }
                 const payload = [];
-                if (!fake.refuseReads && address % 4 === 0 && address >= B.CPU_LOG) {
+                if (!fake.refuseReads && address === B.UART_FIX_COUNT && length === 4 && fake.code) {
+                    payload.push(fake.uartFixCount & 0xff, fake.uartFixCount >> 8 & 0xff, fake.uartFixCount >> 16 & 0xff, fake.uartFixCount >>> 24);
+                } else if (!fake.refuseReads && address % 4 === 0 && address >= B.CPU_LOG) {
                     for (let i = 0; i < length; i += 1) payload.push(TEST_LOG.charCodeAt(address - B.CPU_LOG - LOG_AT + i) || 0);
                 }
                 toPage(from(B.CLASS.PAYLOAD, [B.MEMORY, 0].concat(u32(address), [0, 0, 0, payload.length])), payload);
