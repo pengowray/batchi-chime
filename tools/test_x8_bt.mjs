@@ -538,7 +538,7 @@ test('a write that the browser refuses as already in progress is tried again, an
     assert.equal(written.length, 1);
 });
 
-test('a remembered X8 that refuses the first connection is tried once more, without the chooser', async () => {
+test('a remembered X8 that refuses a connection is tried up to 4 times, without the chooser', async () => {
     const characteristic = () => {
         const self = Object.assign(new EventTarget(), {
             startNotifications: async () => {},
@@ -578,9 +578,12 @@ test('a remembered X8 that refuses the first connection is tried once more, with
             const x8 = await B.connect({}, { deviceId: 'known' });
             assert.equal(x8.chosen, false);
             assert.deepEqual(asked, ['connect', 'connect']);
-            asked = setUp(2, watch);
+            asked = setUp(3, watch);
+            assert.equal((await B.connect({}, { deviceId: 'known' })).chosen, false);
+            assert.deepEqual(asked, ['connect', 'connect', 'connect', 'connect']);
+            asked = setUp(4, watch);
             await assert.rejects(B.connect({}, { deviceId: 'known' }), /closed/);
-            assert.deepEqual(asked, ['connect', 'connect', 'chooser']);
+            assert.deepEqual(asked, ['connect', 'connect', 'connect', 'connect', 'chooser']);
         }
     } finally {
         if (before) Object.defineProperty(globalThis, 'navigator', before); else delete globalThis.navigator;

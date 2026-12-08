@@ -914,9 +914,12 @@
 
     /* An X8 took 5.0 s to connect to Chrome on Linux (2026-12-07), so the limit is well over that. */
     const KNOWN_CONNECT_WAIT_MS = 15000;
-    /* Both tries together, and the wait between them. */
-    const KNOWN_TRIES_MS = 25000;
+    /* All the tries together, and the waits between them. */
+    const KNOWN_TRIES_MS = 40000;
     const ADVERTISEMENT_WAIT_MS = 5000;
+    const KNOWN_TRIES = 4;
+    /* No new try starts with less than this left of KNOWN_TRIES_MS. */
+    const KNOWN_LAST_TRY_MS = 3000;
 
     function within(ms, promise) {
         return Promise.race([promise, new Promise(function (resolve, reject) {
@@ -937,10 +940,11 @@
     /* Connects to the device that this browser was given on an earlier visit, with no
        chooser. Returns { device, server }, or null when the browser cannot list its devices
        (navigator.bluetooth.getDevices), no longer has this one, or cannot reach it.
-       When the browser refuses the first try there is a second one. Some versions of Chrome
-       connect to a remembered device only after an advertisement from it, so the second try
-       waits a few seconds for one, and goes ahead without it: with an X8 in range, Chrome on
-       Linux often refused the first try after 6 to 9 s and connected on the next (2026-12-07). */
+       When the browser refuses a try there is another, up to KNOWN_TRIES in KNOWN_TRIES_MS.
+       Some versions of Chrome connect to a remembered device only after an advertisement
+       from it, so each later try waits a few seconds for one, and goes ahead without it: with
+       an X8 in range, Chrome on Linux often refused the first try after 6 to 9 s and connected
+       on the next (2026-12-07), and on 2026-12-09 it refused two in a row in 14.5 s. */
     async function connectKnown(deviceId) {
         const bluetooth = root.navigator.bluetooth;
         if (!deviceId || !bluetooth.getDevices) return null;
@@ -954,13 +958,14 @@
             const devices = await bluetooth.getDevices();
             device = devices.find(function (known) { return known.id === deviceId; });
             if (!device) return null;
-            try {
-                return await tryOnce();
-            } catch (error) {
-                if (error.timedOut) throw error;
+            for (let attempt = 1; ; attempt += 1) {
+                try {
+                    return await tryOnce();
+                } catch (error) {
+                    if (error.timedOut || attempt >= KNOWN_TRIES || until - Date.now() < KNOWN_LAST_TRY_MS) throw error;
+                }
+                if (device.watchAdvertisements) await seen(device).catch(function () {});
             }
-            if (device.watchAdvertisements) await seen(device).catch(function () {});
-            return await tryOnce();
         } catch (error) {
             /* The browser may still be connecting, so that is stopped. */
             if (error.timedOut) device.gatt.disconnect();
