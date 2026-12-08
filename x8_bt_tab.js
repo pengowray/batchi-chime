@@ -17,6 +17,8 @@
 
     const TEXT = {
         connect: 'Connect to X8',
+        batAbsent: 'Bat firmware controls (not installed)',
+        batSilent: 'Bat firmware controls (no answer from the X8)',
         disconnect: 'Disconnect',
         notConnected: 'Not connected',
         connecting: 'Connecting…',
@@ -389,7 +391,21 @@
             /* The bat commands show on an X8 that answers the bat status request. On any
                other X8 the tab is a remote for TASCAM's own firmware. */
             const present = bat === 'present';
-            element('bt-bat').hidden = !present;
+            /* On an X8 without the bat firmware the bat commands sit in one closed section,
+               switched off, so the reader sees what the firmware adds without a page of
+               buttons that do nothing. */
+            const missing = open && (bat === 'absent' || bat === 'silent');
+            const batBlock = element('bt-bat');
+            const fold = element('bt-bat-missing');
+            const home = missing ? element('bt-bat-preview') : fold.parentNode;
+            if (batBlock.parentNode !== home) {
+                if (missing) home.appendChild(batBlock);
+                else home.insertBefore(batBlock, fold);
+            }
+            batBlock.inert = missing;
+            batBlock.hidden = !present && !missing;
+            fold.hidden = !missing;
+            setText('bt-bat-missing-title', bat === 'silent' ? TEXT.batSilent : TEXT.batAbsent);
             setText('bt-build', present ? TEXT.build(batStatus.build) : '');
             showApp();
             screen.show(open && present ? batStatus : null, batSettings.testing());

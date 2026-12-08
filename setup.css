@@ -469,3 +469,6 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .cpu-test progress[hidden] { display: none; }
 .cpu-results pre { max-height: 360px; margin: 4px 0 12px; padding: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; line-height: 1.4; }
 .cpu-results pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* The bat commands on an X8 without the bat firmware: shown switched off (x8_bt_tab.js). */
+#bt-bat-preview { opacity: 0.55; }
