@@ -313,6 +313,7 @@
     const OFF_ON = [[0, 'OFF'], [1, 'ON']];
     const AUTO_REC_LEVELS = [[0, 'OFF'], [1, '-6 dB'], [2, '-12 dB'], [3, '-24 dB'], [4, '-48 dB']];
     const MIC_TRIMS = [[0, '-3 dB'], [1, '-2 dB'], [2, '-1 dB'], [3, '0 dB'], [4, '+1 dB'], [5, '+2 dB'], [6, '+3 dB']];
+    const OUTPUT_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (step) { return [step, step === 0 ? '0 dB' : '-' + step + ' dB']; });
     const SETTINGS = [
         { key: 'app', number: 0x0d04, name: 'App', readOnly: true, options: [
             [0, 'LAUNCHER'], [1, 'ASMR'], [2, 'MANUAL'], [3, 'MUSIC'], [4, 'VOICE'], [5, 'FIELD'], [6, 'PODCAST'],
@@ -357,6 +358,10 @@
         { key: 'speaker', number: 0x0f11, menu: 'I/O SETTINGS', name: 'SPEAKER', options: OFF_ON },
         { key: 'micTrimL', number: 0x0f12, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC L', options: MIC_TRIMS },
         { key: 'micTrimR', number: 0x0f13, menu: 'I/O SETTINGS', name: 'MIC TRIM, MIC R', options: MIC_TRIMS },
+        /* CAMERA's two settings. OUTPUT LEVEL turns down everything the X8 plays, through the
+           headphones and the speaker as well as the line output: 0 to 10 for 0 dB to -10 dB. */
+        { key: 'cameraOutput', number: 0x0f30, menu: 'I/O SETTINGS', name: 'CAMERA, OUTPUT', options: [[0, 'LINE'], [1, 'CAMERA']] },
+        { key: 'outputLevel', number: 0x0f31, menu: 'I/O SETTINGS', name: 'CAMERA, OUTPUT LEVEL', options: OUTPUT_LEVELS },
         /* The X8 changes MS DECODE only while it is stopped. */
         { key: 'msDecode', number: 0x0106, menu: 'I/O SETTINGS', name: 'MS DECODE', options: [[0, 'OFF'], [1, 'TRACK 1-2'], [2, 'TRACK 3-4'], [3, 'TRACK 5-6']] },
         { key: 'reverb', number: 0x0600, menu: 'I/O SETTINGS', name: 'REVERB', options: OFF_ON },

@@ -100,11 +100,12 @@
             mixerLevel: [97, 97, 90, 90, 0, 0], mixerPan: [0, 40, 20, 20, 20, 20],
             /* Plain settings by message number: RECORDING GUIDE, PRE REC, DUAL REC, TIME FILE
                INCREMENT, AUTO REC and its four, MIC TRIM L and R, MS DECODE, REVERB and its
-               three, and the metronome's TEMPO, BEAT, SOUND, LEVEL and ACCENT. */
+               three, the metronome's TEMPO, BEAT, SOUND, LEVEL and ACCENT, MASTER LEVEL, and CAMERA's
+               OUTPUT and OUTPUT LEVEL. */
             plain: {
                 0x0f00: 1, 0x0102: 0, 0x0104: 0, 0x0200: 0, 0x0201: 0, 0x020c: 0, 0x020d: 2, 0x020e: 4, 0x020f: 4,
                 0x0f12: 3, 0x0f13: 3, 0x0106: 0, 0x0600: 0, 0x0601: 0, 0x0602: 3, 0x0603: 70,
-                0x0502: 120, 0x0501: 4, 0x0503: 0, 0x0504: 50, 0x0507: 1, 0x0c08: 97
+                0x0502: 120, 0x0501: 4, 0x0503: 0, 0x0504: 50, 0x0507: 1, 0x0c08: 97, 0x0f30: 0, 0x0f31: 0
             }
         },
         /* The card: folders hold files. A file is [name, protected, the app that made it].
@@ -791,7 +792,7 @@
         const PLAIN_LIMITS = {
             0x0f00: [0, 1], 0x0102: [0, 1], 0x0104: [0, 2], 0x0200: [0, 5], 0x0201: [0, 1], 0x020c: [0, 1], 0x020d: [0, 4], 0x020e: [0, 4],
             0x020f: [0, 4], 0x0f12: [0, 6], 0x0f13: [0, 6], 0x0106: [0, 3], 0x0600: [0, 1], 0x0601: [0, 5], 0x0602: [0, 3], 0x0603: [0, 100],
-            0x0502: [20, 250], 0x0501: [1, 9], 0x0503: [0, 2], 0x0504: [0, 100], 0x0507: [0, 1], 0x0c08: [0, 127]
+            0x0502: [20, 250], 0x0501: [1, 9], 0x0503: [0, 2], 0x0504: [0, 100], 0x0507: [0, 1], 0x0c08: [0, 127], 0x0f30: [0, 1], 0x0f31: [0, 10]
         };
         Object.keys(PLAIN_LIMITS).forEach(function (number) { SETTING_NUMBERS[number] = { key: 'plain' }; });
 
