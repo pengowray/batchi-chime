@@ -26,7 +26,7 @@
     /* Each switch: its number, the X8's name for it, and the X8's line for off and for on. */
     const SWITCHES = {
         Sound: [
-            [N.MUTE_WHILE_RECORDING, 'Mute while recording', 'Sound keeps playing during a take', 'No sound plays during a take. Uses less CPU'],
+            [N.MUTE_WHILE_RECORDING, 'Mute while recording', 'Sound keeps playing while recording', 'No sound plays while recording. Uses less CPU'],
             [N.SPEAKER, 'Speaker', 'Sound plays through headphones only', 'Plays when no headphones are plugged in'],
             [N.MONO, 'Mono', 'Each ear hears its own input in HET, COMB and 1:1', 'Both ears hear the two inputs averaged (mono)'],
             [N.OLDER_COMB, 'Older COMB (3 frequencies)', 'COMB covers all frequencies from Lowest bat call up', 'Tuned with the wheel. Frequencies are 30 kHz apart']
