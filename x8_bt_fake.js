@@ -89,7 +89,7 @@
             18: kind === 'locked' ? 1 : 0, 19: 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2
         },
         /* The Mono switch came with B315. */
-        batOffered: build >= B.PHONE_VOLUME_BUILD ? 0xfffff : 0x7ffff,
+        batOffered: build >= B.PHONE_VOLUME_BUILD ? 0x1fffff : 0x7ffff,
         batListen: 0x3f,
         batInputs: ['3', '4'],
         dropBatSets: false,

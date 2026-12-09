@@ -702,7 +702,7 @@ test('the bat settings: a request, a change, and the two packets that answer', (
 test('every bat setting has its own number, as docs/BLUETOOTH.md lists them', () => {
     const numbers = Object.values(B.BAT_SETTING);
     assert.equal(new Set(numbers).size, numbers.length);
-    assert.deepEqual(numbers.slice().sort((a, b) => a - b), [...Array(20).keys(), 32, 33, 34, 35, 36, 37, 38]);
+    assert.deepEqual(numbers.slice().sort((a, b) => a - b), [...Array(21).keys(), 32, 33, 34, 35, 36, 37, 38]);
 });
 
 test('the CPU test: start, stop, its state, and reading its log', () => {
