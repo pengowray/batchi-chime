@@ -275,7 +275,7 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bar-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* The app, the file's name without its extension, and the battery, on one small line. A long
    file name wraps inside its own space, so nothing is cut off. */
-.bar-facts { display: flex; align-items: center; gap: 0 12px; width: 100%; min-height: 24px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.bar-facts { display: flex; align-items: baseline; gap: 0 12px; width: 100%; min-height: 24px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .bar-facts .bar-file { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bar-battery { display: flex; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
 .bar-battery.low { color: var(--rec); font-weight: 600; }
@@ -300,13 +300,14 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
    gets a cap in the text colour. */
 .mini-meters .above i, .meter.above .bar { border-top: 2px solid var(--text); }
 /* AUTO REC's two levels, as lines across each input's bar while AUTO REC is on: START LEVEL is
-   the thicker one. They reach 1 px past the bar on each side, so they show on a full bar. */
-.mark { position: absolute; left: -1px; right: -1px; height: 0; border-top: 1px solid var(--text); transform: translateY(50%); pointer-events: none; }
-.mark.start { border-top-width: 2px; }
+   solid and END LEVEL dotted. They reach 1 px past the bar on each side, so they show on a
+   full bar. */
+.mark { position: absolute; left: -1px; right: -1px; height: 0; border-top: 2px solid var(--text); transform: translateY(50%); pointer-events: none; }
+.mark.end { border-top-style: dotted; }
 /* Under the meters: which line is which, with each level as REC SETTINGS has it. */
 .meter-key { display: flex; flex-wrap: wrap; gap: 0 12px; margin: -12px 0 20px; color: var(--muted); font-size: 13px; }
 .meter-key > span { white-space: nowrap; }
-.meter-key .mark { position: static; display: inline-block; width: 12px; margin-right: 4px; vertical-align: middle; transform: none; }
+.meter-key .mark { position: static; display: inline-block; width: 14px; margin-right: 4px; vertical-align: middle; transform: none; }
 /* The X8's own button names, but the X8 stops with its HOME button, so that one says STOP
    with HOME under it. */
 .x8-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
