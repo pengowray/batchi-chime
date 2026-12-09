@@ -15,6 +15,10 @@
    pixel, newest at the right. A charting library does not suit a scrolling raster. It is
    drawn only when columns arrive, and not while the page is hidden.
 
+   The newest columns are drawn a second time, in a thin strip in the bar that stays in view
+   while the tab scrolls, so a call shows from anywhere on the page. The strip has no axis:
+   a press on it goes to the waterfall (x8_bt_tab.js).
+
    x8_bt_tab.js calls X8BluetoothBats.setUp once. */
 (function () {
     const B = window.X8Bluetooth;
@@ -59,6 +63,8 @@
     /* The waterfall's height in CSS pixels, and the width kept for the frequency labels. */
     const PLOT_HEIGHT = 160;
     const GUTTER = 30;
+    /* The height of the strip in the bar that stays in view, in CSS pixels. */
+    const STRIP_HEIGHT = 24;
     /* The most columns kept, and the widest gap drawn for lost columns: a longer loss still
        shows as a gap, and does not push everything else off the canvas. */
     const KEEP_COLUMNS = 1200;
@@ -101,8 +107,11 @@
     }
 
     /* `container` is the place for both blocks. `changed()` is called when a box is
-       ticked or cleared. Returns { packet(parsed), reset(), refused(), wanted() }. */
-    function setUp(container, changed) {
+       ticked or cleared. `strip` is the element in the bar for the newest part of the
+       waterfall: it shows only while the Waterfall box is ticked.
+       Returns { packet(parsed), reset(), refused(), wanted(), waterfall }: `waterfall` is
+       the waterfall's element. */
+    function setUp(container, changed, strip) {
         let saved = { detections: true, waterfall: false };
         try {
             const kept = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -223,6 +232,47 @@
         let frame = null;
         let pixels = palette(RAMPS[darkTheme() ? 'dark' : 'light']);
         const raster = document.createElement('canvas');
+        const stripCanvas = make('canvas');
+        stripCanvas.setAttribute('aria-hidden', 'true');
+        strip.append(stripCanvas);
+
+        /* The newest `shown` columns, one column to one pixel of a small canvas. Lost columns
+           stay clear, so the page shows through them. */
+        function rasterOf(shown) {
+            raster.width = shown;
+            raster.height = layout.rows;
+            const small = raster.getContext('2d');
+            const image = small.createImageData(shown, layout.rows);
+            const data = new Uint32Array(image.data.buffer);
+            for (let x = 0; x < shown; x += 1) {
+                const column = columns[columns.length - shown + x];
+                if (!column) continue;
+                for (let y = 0; y < layout.rows; y += 1) data[y * shown + x] = pixels[column[y]];
+            }
+            small.putImageData(image, 0, 0);
+            return raster;
+        }
+
+        /* The strip: the newest columns at the right, one to a CSS pixel as in the waterfall,
+           and every frequency in the strip's height. */
+        function drawStrip() {
+            const width = Math.floor(stripCanvas.clientWidth);
+            if (strip.hidden || width === 0) return;
+            const ratio = window.devicePixelRatio || 1;
+            const wide = Math.round(width * ratio);
+            const high = Math.round(STRIP_HEIGHT * ratio);
+            if (stripCanvas.width !== wide || stripCanvas.height !== high) {
+                stripCanvas.width = wide;
+                stripCanvas.height = high;
+            }
+            const context = stripCanvas.getContext('2d');
+            context.setTransform(ratio, 0, 0, ratio, 0, 0);
+            context.clearRect(0, 0, width, STRIP_HEIGHT);
+            const shown = Math.min(width, columns.length);
+            if (!layout || shown === 0) return;
+            context.imageSmoothingEnabled = false;
+            context.drawImage(rasterOf(shown), 0, 0, shown, layout.rows, width - shown, 0, shown, STRIP_HEIGHT);
+        }
 
         function plotWidth() {
             return Math.max(0, Math.floor(canvas.clientWidth) - GUTTER);
@@ -238,6 +288,7 @@
             frame = null;
             if (!dirty || document.hidden || fall.hidden || canvas.clientWidth === 0) return;
             dirty = false;
+            drawStrip();
             const ratio = window.devicePixelRatio || 1;
             const width = Math.floor(canvas.clientWidth);
             const wide = Math.round(width * ratio);
@@ -260,21 +311,9 @@
             leftEdge.textContent = layout ? TEXT.ago(Math.round(plot * layout.columnMs / 1000)) : '';
 
             if (layout && shown > 0) {
-                /* One column to one pixel of a small canvas, which is then stretched with
-                   no smoothing. Lost columns stay clear, so the page shows through them. */
-                raster.width = shown;
-                raster.height = layout.rows;
-                const small = raster.getContext('2d');
-                const image = small.createImageData(shown, layout.rows);
-                const data = new Uint32Array(image.data.buffer);
-                for (let x = 0; x < shown; x += 1) {
-                    const column = columns[columns.length - shown + x];
-                    if (!column) continue;
-                    for (let y = 0; y < layout.rows; y += 1) data[y * shown + x] = pixels[column[y]];
-                }
-                small.putImageData(image, 0, 0);
+                /* The small canvas is stretched with no smoothing. */
                 context.imageSmoothingEnabled = false;
-                context.drawImage(raster, 0, 0, shown, layout.rows, GUTTER + plot - shown, 0, shown, PLOT_HEIGHT);
+                context.drawImage(rasterOf(shown), 0, 0, shown, layout.rows, GUTTER + plot - shown, 0, shown, PLOT_HEIGHT);
             }
 
             /* The frequency axis: its line, and a label every 20 kHz (50 above 130 kHz). */
@@ -380,13 +419,17 @@
         }
         window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', useTheme);
         document.addEventListener('visibilitychange', function () { if (!document.hidden) redraw(); });
-        if (window.ResizeObserver) new ResizeObserver(redraw).observe(canvas);
+        if (window.ResizeObserver) {
+            new ResizeObserver(redraw).observe(canvas);
+            new ResizeObserver(redraw).observe(stripCanvas);
+        }
 
         /* Both */
 
         function show() {
             heard.hidden = !saved.detections;
             fall.hidden = !saved.waterfall;
+            strip.hidden = !saved.waterfall || !refusal.hidden;
             /* With the waterfall off no columns arrive, so what was drawn would be stale
                when it is turned on again. */
             if (!saved.waterfall) {
@@ -441,7 +484,9 @@
                 choices.hidden = true;
                 heard.hidden = true;
                 fall.hidden = true;
+                strip.hidden = true;
             },
+            waterfall: fall,
             /* What to ask the X8 for. */
             wanted: function () { return { detections: saved.detections, waterfall: saved.waterfall }; }
         };

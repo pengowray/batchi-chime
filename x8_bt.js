@@ -77,6 +77,10 @@
     const CODE_ASK_FOR_MS = 60000;
     /* The most dB that BAT.VOLUME turns the X8's output down. */
     const VOLUME_DOWN_MAX = 40;
+    /* From this build, BAT.VOLUME also takes VOLUME_MUTED, one more than VOLUME_DOWN_MAX, for
+       no sound at all, and the X8 reports it back. Not used with a real X8 yet. */
+    const MUTE_BUILD = 316;
+    const VOLUME_MUTED = 41;
     const UART_FIX_COUNT = 0x818300cc;
     /* BAT DETECTOR's settings, by the numbers of BAT.SETTINGS. Those below 32 are switches. */
     const BAT_SETTING = {
@@ -426,6 +430,45 @@
         return index < setting.count ? { setting: setting, index: index, value: parsed.values[1] & 0xff, linked: (parsed.values[0] & 0x40) !== 0 } : null;
     }
 
+    /* True when the X8's files are 32-bit float: FILE FORMAT is WAV and BIT DEPTH is its
+       third option. Such a file does not clip at 0 dBFS. With MP3 the same value of the
+       second setting is a bit rate. DUAL REC's FLOAT is a second file, and the first one
+       still clips. */
+    function floatFile(fileFormat, bitDepth) {
+        return fileFormat === 0 && bitDepth === 2;
+    }
+
+    /* The dB of each option of AUTO REC START LEVEL and END LEVEL, by its value on the wire:
+       null for OFF. */
+    const AUTO_REC_DB = [null, -6, -12, -24, -48];
+
+    /* The dB that TASCAM's app writes beside a meter, for each of its 100 label numbers
+       (docs/bluetooth/app.md in the firmware repository): number 0 is the app's "--", 1 to 18
+       are -47 to -30 dB, and the steps grow to 5 numbers a dB near the top.
+       The X8 sends a level (0 to 99) and a label number for each meter. This page reads only
+       the level, and takes the level to be on the label's scale. That has not been checked
+       against a real X8: no meter packet from one has been kept. */
+    const METER_DB = (function () {
+        const table = [-Infinity];
+        for (let i = 1; i <= 18; i += 1) table[i] = -48 + i;
+        table[19] = -30;
+        for (let i = 20; i <= 26; i += 1) table[i] = -49 + i;
+        table[27] = -23;
+        [[28, 29, -22], [30, 31, -21], [32, 34, -20], [35, 36, -19], [37, 38, -18], [39, 40, -17], [41, 42, -16], [43, 44, -15],
+            [45, 46, -14], [47, 48, -13], [49, 50, -12], [51, 52, -11], [53, 57, -10], [58, 62, -9], [63, 67, -8], [68, 72, -7],
+            [73, 77, -6], [78, 82, -5], [83, 87, -4], [88, 92, -3], [93, 95, -2], [96, 97, -1], [98, 99, 0]].forEach(function (run) {
+            for (let i = run[0]; i <= run[1]; i += 1) table[i] = run[2];
+        });
+        return table;
+    }());
+
+    /* The lowest meter level (1 to 99) that TASCAM's app labels with `decibels` or more:
+       where a line for that many dB goes on a meter. -48 dB is below the scale, so it gives 1. */
+    function meterLevelAt(decibels) {
+        const level = METER_DB.findIndex(function (labelled) { return labelled >= decibels; });
+        return level < 0 ? 99 : level;
+    }
+
     /* The GAIN of tracks 1 to 6 in one message, each in steps of 0.5 dB from 0. The X8
        limits each to its track's maximum (0x0B01), and skips a track that has AUTO GAIN on.
        All six go together, so the caller sends back the values it has for the others. */
@@ -671,9 +714,17 @@
         return getSetting(BAT.VOLUME);
     }
 
-    /* Turns the X8's output down by `decibels`. The X8 answers with the value now in use. */
-    function setBatVolume(decibels) {
-        return packet(CLASS.SETTING, KIND.SET, u16(BAT.VOLUME).concat([Math.max(0, Math.min(VOLUME_DOWN_MAX, Math.round(decibels)))]));
+    /* The highest value that bat firmware of this build takes in BAT.VOLUME: VOLUME_MUTED
+       from MUTE_BUILD, and VOLUME_DOWN_MAX before it. */
+    function volumeDownMost(build) {
+        return build >= MUTE_BUILD ? VOLUME_MUTED : VOLUME_DOWN_MAX;
+    }
+
+    /* Turns the X8's output down by `decibels`. The X8 answers with the value now in use.
+       `most` is the highest value to send, from volumeDownMost: VOLUME_DOWN_MAX if left out. */
+    function setBatVolume(decibels, most) {
+        const top = most === undefined ? VOLUME_DOWN_MAX : most;
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.VOLUME).concat([Math.max(0, Math.min(top, Math.round(decibels)))]));
     }
 
     /* Turns the X8's backlight fully off, or on again. A touch or a button on the X8 also
@@ -1301,6 +1352,8 @@
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
         CODE_ASK_BUILD: CODE_ASK_BUILD, CODE_ASK: CODE_ASK, CODE_ASK_EVERY_MS: CODE_ASK_EVERY_MS, CODE_ASK_FOR_MS: CODE_ASK_FOR_MS,
         askForCode: askForCode, codeAskNumber: codeAskNumber, codeAskOffered: codeAskOffered, codeAsker: codeAsker,
+        MUTE_BUILD: MUTE_BUILD, VOLUME_MUTED: VOLUME_MUTED, volumeDownMost: volumeDownMost,
+        floatFile: floatFile, AUTO_REC_DB: AUTO_REC_DB, METER_DB: METER_DB, meterLevelAt: meterLevelAt,
         PHONE_VOLUME_BUILD: PHONE_VOLUME_BUILD, VOLUME_DOWN_MAX: VOLUME_DOWN_MAX, batVolume: batVolume, setBatVolume: setBatVolume, setBacklight: setBacklight, latestEvery: latestEvery,
         UART_FIX_COUNT: UART_FIX_COUNT, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
         CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,

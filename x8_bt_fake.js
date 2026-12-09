@@ -3,7 +3,8 @@
 /* A fake X8 for trying the X8 Bluetooth tab in a browser with no AK-BT1. The page loads
    this file only when its address has ?fake-x8, so the published page never runs it.
 
-     ?fake-x8              an X8 with bat firmware B315 (&fake-x8-build=305 for an earlier build)
+     ?fake-x8              an X8 with bat firmware B315 (&fake-x8-build=305 for an earlier build,
+                           &fake-x8-build=316 for one whose volume can be muted)
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -121,6 +122,10 @@
             lowCut: [0, 2, 0, 0, 0, 0], gainRange: [0, 0, 1, 1, 0, 0], micLine: [1, 1, 0, 1],
             gains: [24, 24, 40, 41, 0, 0], limits: [72, 72, 70, 70, 70, 70],
             mixerLevel: [97, 97, 90, 90, 0, 0], mixerPan: [0, 40, 20, 20, 20, 20],
+            /* STEREO LINK for each track: tracks 1 and 2 are a pair. The page cannot change it.
+               The fake copies a linked track's LOW CUT and LEVEL to the other track of the
+               pair, and marks the track's number in its replies, as the X8 does. */
+            stereoLink: [1, 1, 0, 0, 0, 0],
             /* Plain settings by message number: RECORDING GUIDE, PRE REC, DUAL REC, TIME FILE
                INCREMENT, AUTO REC and its four, MIC TRIM L and R, MS DECODE, REVERB and its
                three, the metronome's TEMPO, BEAT, SOUND, LEVEL and ACCENT, MASTER LEVEL, and CAMERA's
@@ -642,7 +647,8 @@
                     if (fake.build < B.PHONE_VOLUME_BUILD) { refuse(bytes, 0xa5); return; }
                     if (number === B.BAT.VOLUME) {
                         if (packetKind === B.KIND.SET) {
-                            fake.volumeDown = Math.min(B.VOLUME_DOWN_MAX, bytes[6]);
+                            /* From B316, 41 is muted, and a larger number gives 41. */
+                            fake.volumeDown = Math.min(B.volumeDownMost(fake.build), bytes[6]);
                             fake.volumeSets.push(bytes[6]);
                         }
                         toPage(from(B.CLASS.SETTING, [0x42, 0x4d, fake.volumeDown]));
@@ -889,9 +895,10 @@
         const SETTING_NUMBERS = {
             0x0d04: { key: 'app', max: 11 }, 0x0101: { key: 'sample', max: 5 }, 0x0f03: { key: 'fileFormat', max: 1 },
             0x0f01: { key: 'bitDepth' }, 0x0f02: { key: 'recPause', max: 1 }, 0x0f11: { key: 'speaker', max: 1 },
-            0x0a02: { key: 'lowCut', per: 6, max: 4 }, 0x0ff2: { key: 'gainRange', per: 6, max: 1 }, 0x0ff1: { key: 'micLine', per: 4, max: 1 },
+            0x0a02: { key: 'lowCut', per: 6, max: 4, track: true, paired: true }, 0x0ff2: { key: 'gainRange', per: 6, max: 1 }, 0x0ff1: { key: 'micLine', per: 4, max: 1 },
             0x0b00: { key: 'gains' }, 0x0700: { key: 'clock' },
-            0x0c03: { key: 'mixerLevel', per: 6, max: 127, mixer: true }, 0x0c02: { key: 'mixerPan', per: 6, max: 40, mixer: true }
+            0x0c03: { key: 'mixerLevel', per: 6, max: 127, mixer: true, track: true, paired: true },
+            0x0c02: { key: 'mixerPan', per: 6, max: 40, mixer: true, track: true }
         };
         /* The plain settings' limits: [lowest, highest]. */
         const PLAIN_LIMITS = {
@@ -920,7 +927,10 @@
                 toPage(from(B.CLASS.SETTING, head.concat([0, held.fileFormat === 1 ? held.bitRate : held.bitDepth])));
             } else if (row.per) {
                 const which = index === undefined ? held[row.key].map(function (value, i) { return i; }) : [index];
-                which.forEach(function (i) { toPage(from(B.CLASS.SETTING, head.concat([0, i, 0, held[row.key][i]]))); });
+                /* 0x40 on the number of a track that is stereo linked. */
+                which.forEach(function (i) {
+                    toPage(from(B.CLASS.SETTING, head.concat([0, i | (row.track && held.stereoLink[i] ? 0x40 : 0), 0, held[row.key][i]])));
+                });
             } else {
                 toPage(from(B.CLASS.SETTING, head.concat([0, held[row.key]])));
             }
@@ -938,6 +948,9 @@
             }
             if (row.key === 'plain') {
                 held.plain[number] = Math.max(PLAIN_LIMITS[number][0], Math.min(PLAIN_LIMITS[number][1], bytes[7]));
+                /* PRE REC or AUTO REC on also turns REC PAUSE on. The fake sends only the
+                   setting that was set: whether the X8 sends the other is not known. */
+                if ((number === 0x0102 || number === 0x0201) && held.plain[number] === 1) held.recPause = 1;
                 sendSetting(number);
                 return;
             }
@@ -959,8 +972,17 @@
                 if (index >= row.per) return;
                 held[row.key][index] = Math.min(row.max, bytes[9]);
                 sendSetting(number, index);
+                if (row.paired && held.stereoLink[index]) {
+                    held[row.key][index ^ 1] = held[row.key][index];
+                    sendSetting(number, index ^ 1);
+                }
             } else {
                 held[row.key] = Math.min(row.max, bytes[7]);
+                /* REC PAUSE off also turns PRE REC and AUTO REC off. */
+                if (row.key === 'recPause' && held.recPause === 0) {
+                    held.plain[0x0102] = 0;
+                    held.plain[0x0201] = 0;
+                }
                 sendSetting(number);
                 /* The X8 follows a change of FILE FORMAT with the bit depth or bit rate. */
                 if (row.key === 'fileFormat') sendSetting(0x0f01);

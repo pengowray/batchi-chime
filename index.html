@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=32">
+<link rel="stylesheet" href="setup.css?v=33">
 </head>
 <body>
 <main>
@@ -149,8 +149,14 @@
       </div>
 
       <div id="bt-live" hidden>
-        <div class="state-bar">
-          <p class="transport"><span id="bt-transport"></span><span class="mini-meters" id="bt-mini-meters" role="img" aria-label="Input levels"></span><span id="bt-counter"></span></p>
+        <div class="state-bar" id="bt-bar">
+          <p class="transport">
+            <button class="bar-item" type="button" data-jump="bt-buttons-label"><span id="bt-transport"></span><span class="visually-hidden">. Go to X8 buttons.</span></button>
+            <button class="bar-item mini-meters" id="bt-mini-meters" type="button" data-jump="bt-levels-label" aria-label="Input levels. Go to Levels."></button>
+            <button class="bar-item" type="button" data-jump="bt-buttons-label"><span class="visually-hidden">Take time </span><span id="bt-counter"></span><span class="visually-hidden">. Go to X8 buttons.</span></button>
+          </p>
+          <button class="bar-item bar-facts" type="button" data-jump="bt-facts"><span class="visually-hidden">App </span><span id="bt-bar-app"></span><span class="visually-hidden">, file </span><span class="bar-file" id="bt-bar-file"></span><span class="visually-hidden">, battery </span><span class="bar-battery" id="bt-bar-battery"><svg id="bt-bar-battery-icon" viewBox="0 0 34 16" width="26" height="12" role="img" hidden><rect x="1" y="1" width="28" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="30.5" y="5" width="2.5" height="6" rx="1" fill="currentColor"/><rect id="bt-bar-battery-fill" x="3" y="3" width="0" height="10" rx="1" fill="currentColor"/></svg><span id="bt-bar-battery-text"></span></span><span class="visually-hidden">. Go to App, File, Recording time left and Battery.</span></button>
+          <button class="bar-item bar-fall" id="bt-bar-fall" type="button" aria-label="Waterfall, newest seconds. Go to Waterfall." hidden></button>
           <label class="volume-line" id="bt-volume" hidden><span class="setting-name">X8 volume</span><input id="bt-volume-slider" type="range" min="-40" max="0" step="1" value="0"><span class="slider-value" id="bt-volume-value"></span></label>
           <p class="setting-note" id="bt-volume-note" role="status" hidden></p>
         </div>
@@ -167,7 +173,9 @@
             <button class="command" id="bt-stop" type="button">Stop</button>
             <button class="command" id="bt-standby" type="button" hidden>Standby</button>
             <button class="command" id="bt-start" type="button">Record</button>
+            <label class="check" id="bt-pre-rec-row"><input id="bt-pre-rec" type="checkbox"> PRE REC</label>
           </div>
+          <p class="setting-note" id="bt-pre-rec-note" role="status" hidden></p>
           <div class="slot" id="bt-mute-slot" data-slot="mute"></div>
           <div id="bt-headphones" hidden></div>
           <h3 id="bt-modes-label">Listening mode</h3>
@@ -206,7 +214,7 @@
           <button class="command" type="button" data-button="NEXT_MARK">NEXT<small>mark</small></button>
         </div>
         <p class="status one" id="bt-button-status" role="status"></p>
-        <dl class="facts">
+        <dl class="facts" id="bt-facts">
           <dt>App</dt><dd id="bt-app"></dd>
           <dt>File</dt><dd id="bt-file"></dd>
           <dt>Recording time left</dt><dd id="bt-remaining"></dd>
@@ -214,6 +222,7 @@
         </dl>
         <h3 id="bt-levels-label">Levels</h3>
         <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
+        <p class="meter-key" id="bt-auto-rec-key" hidden><span>AUTO REC</span><span><i class="mark start"></i>START LEVEL <span id="bt-auto-rec-start"></span></span><span><i class="mark end"></i>END LEVEL <span id="bt-auto-rec-end"></span></span></p>
 
         <div id="bt-screen" hidden></div>
         <div id="bt-files"></div>
@@ -230,7 +239,11 @@
           <li>Bat commands: shown on an X8 with bat firmware B298 or later. They work while BAT DETECTOR is open on the X8.</li>
           <li>Bat settings, tuning and the CPU test: shown on an X8 with bat firmware B303 or later.</li>
           <li>X8 screen: a picture of the X8&rsquo;s screen, on bat firmware B305 or later with the X8&rsquo;s Remote code switch on. From B315, also a button that turns the X8&rsquo;s screen off and on, with or without Remote code.</li>
-          <li>X8 volume: shown on an X8 with bat firmware B315 or later. It turns down everything the X8 plays (headphones, speaker and line out) by up to 40&nbsp;dB, after the X8&rsquo;s own volume control. The X8 keeps it over power-off.</li>
+          <li>X8 volume: shown on an X8 with bat firmware B315 or later. It turns down everything the X8 plays (headphones, speaker and line out) by up to 40&nbsp;dB, after the X8&rsquo;s own volume control. The X8 keeps it over power-off. On bat firmware B316 or later, the slider&rsquo;s lowest position, one step below -40&nbsp;dB, mutes everything the X8 plays, and the value beside the slider shows Muted.</li>
+          <li>Headphones while recording: the X8&rsquo;s Mute while recording switch (Bat settings, Sound). Press Muted or Playing at any time, also during a take; the X8 applies the press at once. Bat firmware before B303: three options (X8&rsquo;s setting, Muted, Playing), which apply to the next take started with this page&rsquo;s Record button.</li>
+          <li>PRE REC: the X8&rsquo;s PRE REC setting (also under X8 settings, REC SETTINGS). Turning PRE REC on makes the X8 turn REC PAUSE on as well.</li>
+          <li>Levels: OVER marks an input that overloaded. While the X8 records 32-bit float files, which do not clip at 0&nbsp;dBFS, the meter shows &gt;0&nbsp;dB instead. While AUTO REC is on, two lines on each input&rsquo;s bar mark AUTO REC START LEVEL and AUTO REC END LEVEL. The places of the two lines have not been checked against a real X8.</li>
+          <li>The bar at the top: press the state or the time to go to X8 buttons, the level bars to go to Levels, the app, file and battery line to go to that list, and the waterfall strip to go to the waterfall. The browser&rsquo;s Back returns to where the page was.</li>
           <li>PLAY: plays the current file on TASCAM&rsquo;s firmware, and on bat firmware B301 or later. On B298 to B300, PLAY in BAT DETECTOR switches between BAT DETECTOR and MANUAL.</li>
           <li>Sliders: double-click a slider to set LEVEL to 0&nbsp;dB, PAN to the centre, or a metronome setting to its default. On a phone, double-tap the slider or tap the number beside it.</li>
           <li>Remote code: needed while the X8&rsquo;s Remote code switch is on. Press Edit to type it, or connect and press Get the code from the X8 (bat firmware B315 or later). The page sends it once, when it connects. Before B298 the X8 calls it Phone code.</li>
@@ -354,13 +367,13 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=3"></script>
-<script src="x8_bt.js?v=29"></script>
-<script src="x8_bt_settings.js?v=95"></script>
+<script src="x8_bt.js?v=30"></script>
+<script src="x8_bt_settings.js?v=96"></script>
 <script src="x8_bt_files.js?v=4"></script>
-<script src="x8_bt_bats.js?v=2"></script>
+<script src="x8_bt_bats.js?v=3"></script>
 <script src="x8_bt_bat_settings.js?v=7"></script>
 <script src="x8_bt_screen.js?v=4"></script>
-<script src="x8_bt_tab.js?v=30"></script>
+<script src="x8_bt_tab.js?v=31"></script>
 <script src="setup.js?v=21"></script>
 </body>
 </html>

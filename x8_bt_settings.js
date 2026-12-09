@@ -44,6 +44,11 @@
         setClock: 'Set from this device\u2019s clock',
         /* PAN as the X8 shows it: L20 to C to R20. */
         pan: function (value) { return value === 20 ? 'C' : value < 20 ? 'L' + (20 - value) : 'R' + (value - 20); },
+        /* Beside the control of a track whose reply from the X8 had the stereo link bit.
+           `noun` is tracks or inputs; the numbers are the pair's. */
+        linked: function (noun, first, second) { return 'STEREO LINK is on for ' + noun + ' ' + first + ' and ' + second; },
+        tracks: 'tracks',
+        inputs: 'inputs',
         bitDepth: 'BIT DEPTH',
         bitRate: 'BIT RATE',
         refused: function (name, reason) {
@@ -55,6 +60,8 @@
     };
 
     const REPLY_WAIT_MS = 2000;
+    /* The settings that a change of each of these also changes on the X8, by key. */
+    const TIED = { recPause: ['preRec', 'autoRec'], preRec: ['recPause'], autoRec: ['recPause'] };
 
     function make(tag, className, text) {
         const node = document.createElement(tag);
@@ -65,9 +72,12 @@
 
     /* `container` is the section's element. `send(packet)` writes to the X8 and returns a
        promise. `showApp(name)` gets the name of the app that is open on the X8.
-       Returns { packet(parsed), reset() }: every packet from the X8 goes to packet(), and
-       reset() forgets everything at the end of a connection. */
-    function setUp(container, send, showApp) {
+       `changed()` is called after any value, wait or note changes, for the controls that
+       x8_bt_tab.js draws from these settings (PRE REC beside Record, the AUTO REC lines).
+       Returns { packet(parsed), reset(), value(key), change(key, value), waiting(key),
+       noteText(key) }: every packet from the X8 goes to packet(), and reset() forgets
+       everything at the end of a connection. */
+    function setUp(container, send, showApp, changed) {
         /* The X8's values, by 'key:index'. */
         const values = {};
         /* The tracks that are stereo linked, by the same ids. */
@@ -117,10 +127,34 @@
             if (!notes[id]) return;
             notes[id].textContent = text;
             notes[id].hidden = text === '';
+            if (changed) changed();
         }
 
         function redraw(id) {
             if (draws[id]) draws[id]();
+            if (changed) changed();
+        }
+
+        /* The padlock for a control of a track that is stereo linked: the X8 then changes
+           the pair together. It takes no room while the track is not linked. */
+        function lockFor(setting, index, control) {
+            const id = idOf(setting, index);
+            const box = make('span', 'linked-control');
+            const lock = make('span', 'link-lock');
+            lock.setAttribute('role', 'img');
+            lock.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+            const first = (index & ~1) + (setting.first || 1);
+            const text = TEXT.linked(setting.per === 'track' ? TEXT.tracks : TEXT.inputs, first, first + 1);
+            lock.setAttribute('aria-label', text);
+            lock.title = text;
+            lock.hidden = true;
+            box.append(lock, control);
+            const draw = draws[id];
+            draws[id] = function () {
+                draw();
+                lock.hidden = !linked[id];
+            };
+            return box;
         }
 
         function endWait(id, message) {
@@ -396,7 +430,7 @@
                         grid.append(make('span'));
                         return;
                     }
-                    grid.append(setting.range ? slider(setting, index) : picker(setting, index));
+                    grid.append(lockFor(setting, index, setting.range ? slider(setting, index) : picker(setting, index)));
                     rowNotes.push(noteFor(idOf(setting, index), 'setting-note wide'));
                 });
                 rowNotes.forEach(function (rowNote) { grid.append(rowNote); });
@@ -437,7 +471,8 @@
         });
 
         function redrawAll() {
-            Object.keys(draws).forEach(redraw);
+            Object.keys(draws).forEach(function (id) { draws[id](); });
+            if (changed) changed();
             const app = byKey('app');
             const value = values[idOf(app, 0)];
             const named = app.options.find(function (option) { return option[0] === value; });
@@ -460,6 +495,12 @@
                 const id = idOf(found.setting, found.index);
                 values[id] = found.value;
                 linked[id] = found.linked;
+                /* REC PAUSE, PRE REC and AUTO REC change each other on the X8 (x8_bt.js). Whether
+                   the X8 then sends the others by itself is not known, so after a change from
+                   this page they are asked for. */
+                if (waiting[id] && TIED[found.setting.key]) {
+                    TIED[found.setting.key].forEach(function (key) { send(B.getSetting(byKey(key).number)).catch(function () {}); });
+                }
                 if (waiting[id]) endWait(id, '');
                 if (found.setting.key === 'app' || found.setting.key === 'fileFormat') redrawAll();
                 else redraw(id);
@@ -487,6 +528,7 @@
 
         function reset() {
             Object.keys(values).forEach(function (id) { delete values[id]; });
+            Object.keys(linked).forEach(function (id) { delete linked[id]; });
             gains = null;
             limits = null;
             Object.keys(waiting).forEach(function (id) {
@@ -499,7 +541,17 @@
 
         redrawAll();
         /* A setting's value by its key (x8_bt.js), or undefined before the X8 has sent it. */
-        return { packet: packet, reset: reset, value: function (key) { return values[key + ':0']; } };
+        return {
+            packet: packet,
+            reset: reset,
+            value: function (key) { return values[key + ':0']; },
+            /* Asks the X8 for a new value of a setting that has one value, as its own control does. */
+            change: function (key, value) { ask(byKey(key), 0, value); },
+            /* The value asked for and not answered yet, or undefined. */
+            waiting: function (key) { return waiting[key + ':0'] ? waiting[key + ':0'].wanted : undefined; },
+            /* The line under the setting's control: why the last change did not happen, or ''. */
+            noteText: function (key) { return notes[key + ':0'] && !notes[key + ':0'].hidden ? notes[key + ':0'].textContent : ''; }
+        };
     }
 
     window.X8BluetoothSettings = { setUp: setUp };

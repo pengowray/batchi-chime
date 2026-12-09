@@ -1028,3 +1028,140 @@ test('B315, with the fake X8: the three screens in turn, then the code; build 31
         assert.equal(B.codeAskOffered(packets.find((parsed) => parsed.type === 'bat-status')), false);
     });
 });
+
+test('B316: the volume\'s highest value is 41 for muted, and 40 on B315', () => {
+    assert.equal(B.MUTE_BUILD, 316);
+    assert.equal(B.VOLUME_MUTED, B.VOLUME_DOWN_MAX + 1);
+    assert.equal(B.volumeDownMost(315), 40);
+    assert.equal(B.volumeDownMost(316), 41);
+    assert.equal(B.volumeDownMost(320), 41);
+    assert.equal(hex(B.setBatVolume(41, B.volumeDownMost(316))), '44 52 30 41 42 4d 29 00 00 00 00 00 00 00');
+    assert.equal(hex(B.setBatVolume(60, B.volumeDownMost(316))), '44 52 30 41 42 4d 29 00 00 00 00 00 00 00');
+    assert.equal(hex(B.setBatVolume(41, B.volumeDownMost(315))), '44 52 30 41 42 4d 28 00 00 00 00 00 00 00');
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 4d 29 00 00 00 00 00 00 00')), { type: 'bat-volume', down: 41 });
+});
+
+test('32-bit float files: WAV with the third bit depth, and not MP3 at 256 kbps', () => {
+    assert.equal(B.floatFile(0, 2), true);
+    assert.equal(B.floatFile(0, 1), false);
+    assert.equal(B.floatFile(0, 0), false);
+    assert.equal(B.floatFile(1, 2), false);
+    assert.equal(B.floatFile(undefined, undefined), false);
+    const depth = B.SETTINGS.find((row) => row.key === 'bitDepth');
+    assert.deepEqual(depth.options[0][2], [2, '32-bit float']);
+    assert.deepEqual(depth.options[1][2], [2, '256 kbps']);
+});
+
+test('the meter\'s dB labels are the app\'s table, and a line for a level goes at the lowest number with that label', () => {
+    assert.equal(B.METER_DB.length, 100);
+    assert.equal(B.METER_DB[0], -Infinity);
+    assert.deepEqual([1, 18, 19, 20, 26, 27, 28, 34, 49, 50, 57, 73, 77, 92, 95, 97, 98, 99].map((level) => B.METER_DB[level]),
+        [-47, -30, -30, -29, -23, -23, -22, -20, -12, -12, -10, -6, -6, -3, -2, -1, 0, 0]);
+    // Never lower as the number goes up.
+    for (let level = 1; level < 100; level += 1) assert.ok(B.METER_DB[level] >= B.METER_DB[level - 1], `level ${level}`);
+    assert.deepEqual([-6, -12, -24, -48, 0].map(B.meterLevelAt), [73, 49, 25, 1, 98]);
+    // Every option of the two AUTO REC levels has its dB, and OFF has none.
+    ['autoRecStart', 'autoRecEnd'].forEach((key) => {
+        B.SETTINGS.find((row) => row.key === key).options.forEach(([value, name]) => {
+            assert.equal(B.AUTO_REC_DB[value] === null ? 'OFF' : B.AUTO_REC_DB[value] + ' dB', name);
+        });
+    });
+});
+
+test('a settings packet says whether its track is stereo linked', () => {
+    const linked = (text) => B.readSetting(B.parse(bytes(text))).linked;
+    assert.equal(linked('44 52 30 20 0a 02 00 03 00 04 00 00 00 00'), false);
+    assert.equal(linked('44 52 30 20 0a 02 00 43 00 04 00 00 00 00'), true);
+    assert.equal(linked('44 52 30 20 0c 02 00 45 00 14 00 00 00 00'), true);
+    assert.equal(linked('44 52 30 20 01 01 00 05 00 00 00 00 00 00'), false);
+});
+
+// A settings packet from the fake X8, read with the settings table: the latest one for `key`
+// and `index`, as [value, linked], or null.
+const latestSetting = (packets, key, index = 0) => {
+    const found = packets.map((parsed) => parsed.type === 'setting' ? B.readSetting(parsed) : null)
+        .filter((read) => read && read.setting.key === key && read.index === index).pop();
+    return found ? [found.value, found.linked] : null;
+};
+const settingRow = (key) => B.SETTINGS.find((row) => row.key === key);
+
+test('with the fake X8: B316 takes 41 for muted and reports it, and B315 holds the volume to 40', async () => {
+    await withFakeX8('?fake-x8&fake-x8-build=316', async ({ fake, link, packets }) => {
+        const volume = () => packets.filter((parsed) => parsed.type === 'bat-volume').pop();
+        await link.send(B.setBatVolume(41, B.volumeDownMost(316)));
+        assert.ok(await until(() => volume() && volume().down === 41, 1000));
+        assert.equal(fake.volumeDown, 41);
+        // Asked again, as after connecting: still muted.
+        packets.length = 0;
+        await link.send(B.batVolume());
+        assert.ok(await until(() => volume() && volume().down === 41, 1000));
+        // A larger number gives 41.
+        await link.send(Uint8Array.from([0x44, 0x52, 0x30, 0x41, 0x42, 0x4d, 90, 0, 0, 0, 0, 0, 0, 0]));
+        await wait(200);
+        assert.equal(fake.volumeDown, 41);
+        await link.send(B.setBatVolume(12, B.volumeDownMost(316)));
+        assert.ok(await until(() => volume().down === 12, 1000));
+    });
+    await withFakeX8('?fake-x8', async ({ fake, link, packets }) => {
+        await link.send(Uint8Array.from([0x44, 0x52, 0x30, 0x41, 0x42, 0x4d, 41, 0, 0, 0, 0, 0, 0, 0]));
+        assert.ok(await until(() => packets.some((parsed) => parsed.type === 'bat-volume' && parsed.down === 40), 1000));
+        assert.equal(fake.volumeDown, 40);
+    });
+});
+
+test('with the fake X8: Mute while recording changes during a take, and the X8 answers with the new value', async () => {
+    await withFakeX8('?fake-x8', async ({ fake, link, packets }) => {
+        const mute = () => { const all = packets.filter((parsed) => parsed.type === 'bat-settings').pop(); return all && all.values[B.BAT_SETTING.MUTE_WHILE_RECORDING]; };
+        await link.send(B.setBatSetting(B.BAT_SETTING.MUTE_WHILE_RECORDING, 1));
+        assert.ok(await until(() => mute() === 1, 1000));
+        // REC twice: standby, then a take.
+        fake.press(B.BUTTON.REC);
+        fake.press(B.BUTTON.REC);
+        assert.ok(await until(() => packets.some((parsed) => parsed.type === 'transport' && parsed.state === 'recording'), 1000));
+        await link.send(B.setBatSetting(B.BAT_SETTING.MUTE_WHILE_RECORDING, 0));
+        assert.ok(await until(() => mute() === 0, 1000));
+        assert.equal(fake.batSettings[B.BAT_SETTING.MUTE_WHILE_RECORDING], 0);
+    });
+});
+
+test('with the fake X8: a stereo linked track is marked in its replies, and its LOW CUT goes to both tracks of the pair', async () => {
+    await withFakeX8('?fake-x8', async ({ fake, link, packets }) => {
+        assert.deepEqual(fake.settings.stereoLink, [1, 1, 0, 0, 0, 0]);
+        await link.send(B.getSetting(settingRow('lowCut').number));
+        assert.ok(await until(() => latestSetting(packets, 'lowCut', 5) !== null, 1000));
+        assert.deepEqual([0, 1, 2, 3].map((track) => latestSetting(packets, 'lowCut', track)[1]), [true, true, false, false]);
+        // A set on track 1 changes track 2 too. A set on track 3 changes only track 3.
+        await link.send(B.changeSetting(settingRow('lowCut'), 4, 0));
+        assert.ok(await until(() => (latestSetting(packets, 'lowCut', 1) || [])[0] === 4, 1000));
+        assert.deepEqual(latestSetting(packets, 'lowCut', 0), [4, true]);
+        await link.send(B.changeSetting(settingRow('lowCut'), 1, 2));
+        assert.ok(await until(() => (latestSetting(packets, 'lowCut', 2) || [])[0] === 1, 1000));
+        assert.deepEqual(fake.settings.lowCut.slice(0, 4), [4, 4, 1, 0]);
+        // PAN is marked as linked, and each track keeps its own.
+        await link.send(B.changeSetting(settingRow('mixerPan'), 10, 0));
+        assert.ok(await until(() => (latestSetting(packets, 'mixerPan', 0) || [])[0] === 10, 1000));
+        assert.deepEqual(latestSetting(packets, 'mixerPan', 0), [10, true]);
+        assert.equal(fake.settings.mixerPan[1], 40);
+    });
+});
+
+test('with the fake X8: PRE REC on turns REC PAUSE on, and REC PAUSE off turns PRE REC and AUTO REC off', async () => {
+    await withFakeX8('?fake-x8', async ({ fake, link, packets }) => {
+        const ask = async (key) => {
+            packets.length = 0;
+            await link.send(B.getSetting(settingRow(key).number));
+            assert.ok(await until(() => latestSetting(packets, key) !== null, 1000), key);
+            return latestSetting(packets, key)[0];
+        };
+        assert.equal(await ask('recPause'), 0);
+        await link.send(B.changeSetting(settingRow('preRec'), 1));
+        assert.ok(await until(() => (latestSetting(packets, 'preRec') || [])[0] === 1, 1000));
+        assert.equal(await ask('recPause'), 1);
+        await link.send(B.changeSetting(settingRow('autoRec'), 1));
+        assert.ok(await until(() => (latestSetting(packets, 'autoRec') || [])[0] === 1, 1000));
+        await link.send(B.changeSetting(settingRow('recPause'), 0));
+        assert.ok(await until(() => (latestSetting(packets, 'recPause') || [])[0] === 0, 1000));
+        assert.equal(await ask('preRec'), 0);
+        assert.equal(await ask('autoRec'), 0);
+    });
+});

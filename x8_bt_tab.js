@@ -36,6 +36,10 @@
         /* A value that the X8 has not sent. */
         none: '–',
         over: 'OVER',
+        /* In place of OVER while the X8's files are 32-bit float, which do not clip at 0 dBFS:
+           the short text over the meter, and its longer name. */
+        above: '>0 dB',
+        aboveName: function (input) { return 'Input ' + input + ' is above 0 dBFS. The X8 is recording 32-bit float files, which do not clip at this level.'; },
         levelRows: ['Inputs', 'Tracks'],
         /* The X8 gives the battery in eighths of full. */
         batteryLevel: function (level) { return 'Battery ' + level + ' of 8'; },
@@ -94,7 +98,10 @@
         notOpen: function (name) { return name + ': BAT DETECTOR is not open on the X8. Open it, then try again.'; },
         notSent: function (name) { return name + ': not sent. The connection to the X8 failed.'; },
         /* How far the X8's output is turned down, as the X8's own OUTPUT LEVEL is written. */
-        volume: function (down) { return (down === 0 ? '0' : '-' + down) + ' dB'; },
+        volume: function (down) { return down === B.VOLUME_MUTED ? TEXT.volumeMuted : (down === 0 ? '0' : '-' + down) + ' dB'; },
+        /* The slider's lowest place on bat firmware B316 or later: no sound at all. */
+        volumeMuted: 'Muted',
+        preRec: 'PRE REC',
         volumeName: 'X8 volume',
         unknownResult: function (code) { return 'Result ' + code + ' from the X8 is newer than this page. Reload the page.'; }
     };
@@ -221,6 +228,8 @@
 
         /* The level meters, built once and updated in place. */
         const meters = [];
+        /* The bars that get AUTO REC's two lines: each input's, here and in the bar that stays in view. */
+        const markTracks = [];
         TEXT.levelRows.forEach(function (label, row) {
             const name = document.createElement('span');
             name.className = 'meter-row';
@@ -241,6 +250,7 @@
                 cell.append(over, track, value);
                 element('bt-meters').append(cell);
                 meters[row * 6 + i] = { cell: cell, over: over, bar: bar, value: value };
+                if (row === 0) markTracks.push(track);
             }
         });
 
@@ -252,7 +262,18 @@
             track.append(bar);
             element('bt-mini-meters').append(track);
             miniMeters.push({ track: track, bar: bar });
+            markTracks.push(track);
         }
+        const marks = markTracks.map(function (track) {
+            const start = document.createElement('b');
+            start.className = 'mark start';
+            const end = document.createElement('b');
+            end.className = 'mark end';
+            start.hidden = true;
+            end.hidden = true;
+            track.append(start, end);
+            return { start: start, end: end };
+        });
 
         function setText(id, text) {
             const target = element(id);
@@ -271,43 +292,64 @@
             return minutes > 0 ? minutes + ' min' : seconds + ' s';
         }
 
+        /* An input over its top level is OVER in red while the X8's files can clip. A 32-bit
+           float file does not clip at 0 dBFS, so there the meter only says that the level is
+           above 0 dB, without the red. */
         function showLevels(levels, overload) {
+            const float = settingsReady && B.floatFile(settings.value('fileFormat'), settings.value('bitDepth'));
             miniMeters.forEach(function (meter, i) {
+                const over = levels !== null && Boolean(overload[i]);
                 meter.bar.style.height = levels !== null ? Math.min(99, levels[i]) / 99 * 100 + '%' : '0';
-                meter.track.classList.toggle('overload', levels !== null && Boolean(overload[i]));
+                meter.track.classList.toggle('overload', over && !float);
+                meter.track.classList.toggle('above', over && float);
             });
             meters.forEach(function (meter, i) {
                 const known = levels !== null;
                 const over = known && i < 6 && overload[i];
                 meter.bar.style.height = known ? Math.min(99, levels[i]) / 99 * 100 + '%' : '0';
-                meter.cell.classList.toggle('overload', over);
-                const overText = over ? TEXT.over : '';
-                if (meter.over.textContent !== overText) meter.over.textContent = overText;
+                meter.cell.classList.toggle('overload', over && !float);
+                meter.cell.classList.toggle('above', over && float);
+                const overText = !over ? '' : float ? TEXT.above : TEXT.over;
+                if (meter.over.textContent !== overText) {
+                    meter.over.textContent = overText;
+                    meter.over.title = over && float ? TEXT.aboveName(i + 1) : '';
+                }
                 const text = known ? String(levels[i]) : TEXT.none;
                 if (meter.value.textContent !== text) meter.value.textContent = text;
             });
         }
 
         function showApp() {
-            setText('bt-app', batStatus !== null && batStatus.screenOpen ? TEXT.batDetector
-                : batStatus !== null && batStatus.playbackOpen ? TEXT.batPlayback : appName);
+            const name = batStatus !== null && batStatus.screenOpen ? TEXT.batDetector
+                : batStatus !== null && batStatus.playbackOpen ? TEXT.batPlayback : appName;
+            setText('bt-app', name);
+            setText('bt-bar-app', name);
+        }
+
+        /* The current file's name, whole in the list and without its extension in the bar. */
+        function showFile(name) {
+            setText('bt-file', name || TEXT.none);
+            setText('bt-bar-file', name ? name.replace(/\.[^.]+$/, '') : TEXT.none);
         }
 
         /* The battery as an icon filled in eighths; null for a level not known. */
         function showBattery(level) {
             const known = level !== null && level <= 8;
             const low = known && level <= 1;
-            const icon = element('bt-battery-icon');
-            icon.toggleAttribute('hidden', !known);
-            element('bt-battery').classList.toggle('low', low);
-            if (known) {
-                element('bt-battery-fill').setAttribute('width', String(level * 3));
-                icon.setAttribute('aria-label', TEXT.batteryLevel(level));
-                element('bt-battery').title = TEXT.batteryLevel(level);
-            } else {
-                element('bt-battery').removeAttribute('title');
-            }
-            setText('bt-battery-text', known ? (low ? TEXT.batteryLow : '') : level === 9 ? TEXT.usbPower : TEXT.none);
+            /* In the list, and again in the bar that stays in view. */
+            ['bt-battery', 'bt-bar-battery'].forEach(function (id) {
+                const icon = element(id + '-icon');
+                icon.toggleAttribute('hidden', !known);
+                element(id).classList.toggle('low', low);
+                if (known) {
+                    element(id + '-fill').setAttribute('width', String(level * 3));
+                    icon.setAttribute('aria-label', TEXT.batteryLevel(level));
+                    element(id).title = TEXT.batteryLevel(level);
+                } else {
+                    element(id).removeAttribute('title');
+                }
+                setText(id + '-text', known ? (low ? TEXT.batteryLow : '') : level === 9 ? TEXT.usbPower : TEXT.none);
+            });
         }
 
         function showPopup(command, text) {
@@ -318,14 +360,66 @@
         }
 
         /* TASCAM's own settings (x8_bt_settings.js). */
-        const settings = window.X8BluetoothSettings.setUp(element('bt-settings'), send, function (name) { appName = name; showApp(); });
+        let settingsReady = false;
+        const settings = window.X8BluetoothSettings.setUp(element('bt-settings'), send, function (name) { appName = name; showApp(); },
+            function () { if (settingsReady) showFromSettings(); });
+        settingsReady = true;
+
+        /* PRE REC beside Record: TASCAM's own setting, as in REC SETTINGS. The press only asks,
+           and the box shows the X8's value. The line under it is the one REC SETTINGS has,
+           which may be in a closed group. */
+        const preRec = element('bt-pre-rec');
+        preRec.addEventListener('change', function () {
+            settings.change('preRec', preRec.checked ? 1 : 0);
+        });
+        function showPreRec() {
+            const value = settings.value('preRec');
+            preRec.checked = value === 1;
+            preRec.indeterminate = value === undefined;
+            preRec.disabled = value === undefined;
+            element('bt-pre-rec-row').setAttribute('aria-busy', String(settings.waiting('preRec') !== undefined));
+            const text = settings.noteText('preRec');
+            element('bt-pre-rec-note').hidden = text === '';
+            setText('bt-pre-rec-note', text);
+        }
+
+        /* AUTO REC's START LEVEL and END LEVEL as lines on each input's bar, while AUTO REC is
+           on, so the levels can be set against what the inputs are doing. Where a line goes
+           is from the dB labels of TASCAM's app (x8_bt.js: meterLevelAt), not from a real X8. */
+        function showAutoRec() {
+            const on = settings.value('autoRec') === 1;
+            const texts = {};
+            ['start', 'end'].forEach(function (which) {
+                const key = which === 'start' ? 'autoRecStart' : 'autoRecEnd';
+                const value = settings.value(key);
+                const decibels = value === undefined ? null : B.AUTO_REC_DB[value];
+                const shown = on && decibels !== null && decibels !== undefined;
+                const place = shown ? B.meterLevelAt(decibels) / 99 * 100 + '%' : '';
+                marks.forEach(function (mark) {
+                    mark[which].hidden = !shown;
+                    if (mark[which].style.bottom !== place) mark[which].style.bottom = place;
+                });
+                const option = B.SETTINGS.find(function (setting) { return setting.key === key; }).options.find(function (one) { return one[0] === value; });
+                texts[which] = option ? option[1] : TEXT.none;
+            });
+            element('bt-auto-rec-key').hidden = !on;
+            setText('bt-auto-rec-start', texts.start);
+            setText('bt-auto-rec-end', texts.end);
+        }
+
+        /* What the tab draws from TASCAM's settings, after any of them changes. */
+        function showFromSettings() {
+            markRecorder();
+            showPreRec();
+            showAutoRec();
+        }
 
         /* The files on the X8's card (x8_bt_files.js). */
         const files = window.X8BluetoothFiles.setUp(element('bt-files'), send);
 
         /* Bat detections and the waterfall (x8_bt_bats.js). `streamBits` is what the X8 was
            last asked to send on this connection: 0 for neither, as a connection starts. */
-        const bats = window.X8BluetoothBats.setUp(element('bt-bats'), function () { askForStream(); });
+        const bats = window.X8BluetoothBats.setUp(element('bt-bats'), function () { askForStream(); }, element('bt-bar-fall'));
         let streamBits = 0;
         let streamRefused = false;
 
@@ -369,10 +463,14 @@
             element('bt-volume').hidden = !offered;
             if (!offered) volumeNote('');
             volumeSlider.disabled = volumeDown === null || batSettings.testing();
+            /* The lowest place is Muted from B316, and -40 dB before. The range is set before
+               the value, which the browser holds to the range. */
+            if (offered) volumeSlider.min = String(-B.volumeDownMost(batStatus.build));
             const asking = volumeDragging || volumePending > 0;
             if (!asking && volumeDown !== null) volumeSlider.value = String(-volumeDown);
             const shown = asking ? -Number(volumeSlider.value) : volumeDown;
             setText('bt-volume-value', shown === null ? TEXT.none : TEXT.volume(shown));
+            volumeSlider.setAttribute('aria-valuetext', shown === null ? TEXT.none : TEXT.volume(shown));
             element('bt-volume-value').classList.toggle('asked', asking && shown !== volumeDown);
             if (offered && !volumeAsked && !batSettings.testing()) askVolume();
         }
@@ -387,10 +485,10 @@
         }
 
         const sendVolume = B.latestEvery(VOLUME_EVERY_MS, async function (down) {
-            if (!link) return;
+            if (!link || batStatus === null) return;
             const mine = session;
             volumePending += 1;
-            const reply = await request(B.setBatVolume(down), settingReply('bat-volume', B.BAT.VOLUME), REPLY_WAIT_MS);
+            const reply = await request(B.setBatVolume(down, B.volumeDownMost(batStatus.build)), settingReply('bat-volume', B.BAT.VOLUME), REPLY_WAIT_MS);
             if (mine !== session) return;
             volumePending -= 1;
             if (reply === null) volumeNote(TEXT.noAnswer(TEXT.volumeName));
@@ -417,7 +515,7 @@
             setText('bt-transport', TEXT.none);
             element('bt-transport').dataset.state = '';
             setText('bt-counter', TEXT.none);
-            setText('bt-file', TEXT.none);
+            showFile('');
             setText('bt-remaining', TEXT.none);
             showBattery(null);
             showPopup(0, '');
@@ -546,6 +644,8 @@
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
                 modeButton.setAttribute('aria-pressed', String(present && !closed && Number(modeButton.dataset.mode) === batStatus.mode));
             });
+            /* The waterfall's strip in the bar is the bat firmware's, like the waterfall. */
+            element('bt-bar').classList.toggle('no-bat', !present);
             showVolume();
             askForStream();
         }
@@ -610,7 +710,7 @@
             } else if (parsed.type === 'remaining') {
                 setText('bt-remaining', remainingText(parsed.seconds));
             } else if (parsed.type === 'file-name') {
-                setText('bt-file', parsed.name || TEXT.none);
+                showFile(parsed.name);
             } else if (parsed.type === 'meters') {
                 showLevels(parsed.inputs.concat(parsed.tracks), parsed.overload);
             } else if (parsed.type === 'bat-detection' || parsed.type === 'waterfall') {
@@ -1020,6 +1120,38 @@
             finish(TEXT.noResult(name), true);
         }
 
+        /* A press on an item of the bar that stays in view goes to the item's section, just
+           under the bar, and opens any closed group the section is in. The place the page
+           was at is kept in the browser's history, so Back returns to it: the entry left
+           gets its scroll position, and a new entry is added for the section. The address
+           stays the same, so the tabs' own handling of the address (setup.js) sees nothing. */
+        function jumpTo(target) {
+            for (let node = target.parentNode; node && node.nodeType === 1; node = node.parentNode) {
+                if (node.tagName === 'DETAILS') node.open = true;
+            }
+            const from = window.scrollY;
+            const most = document.documentElement.scrollHeight - window.innerHeight;
+            const top = Math.max(0, Math.min(most, Math.round(target.getBoundingClientRect().top + from - element('bt-bar').offsetHeight - 8)));
+            /* For the keyboard: the next Tab goes on from the section. */
+            if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+            target.focus({ preventScroll: true });
+            if (Math.abs(top - from) < 2) return;
+            try {
+                history.replaceState(Object.assign({}, history.state, { x8btScroll: from }), '');
+                history.pushState({ x8btScroll: top }, '');
+            } catch (error) {
+                /* Some embedded views refuse this. The page still scrolls. */
+            }
+            window.scrollTo(0, top);
+        }
+        window.addEventListener('popstate', function (event) {
+            if (event.state && typeof event.state.x8btScroll === 'number') window.scrollTo(0, event.state.x8btScroll);
+        });
+        section.querySelectorAll('[data-jump]').forEach(function (item) {
+            item.addEventListener('click', function () { jumpTo(element(item.dataset.jump)); });
+        });
+        element('bt-bar-fall').addEventListener('click', function () { jumpTo(bats.waterfall); });
+
         /* Start-up */
 
         element('bt-enter-code').addEventListener('click', askForCode);
@@ -1125,6 +1257,7 @@
 
         showSupport();
         clearLive();
+        showFromSettings();
         show();
         return panel;
     }

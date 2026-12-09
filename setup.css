@@ -203,7 +203,12 @@ h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 .mode-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 /* Stop, Standby and Record: where the recorder is now is the marked one. Standby is left out when the
    X8's REC PAUSE is off, because the X8 then has no standby. */
-.recorder-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 8px 0 16px; }
+.recorder-buttons { display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; }
+.recorder-buttons .command { flex: 1; min-width: 0; }
+/* TASCAM's PRE REC beside Record, so a take can be started with or without it from here. It
+   is the same setting as PRE REC in REC SETTINGS. */
+.recorder-buttons .check { flex: none; white-space: nowrap; }
+.recorder-buttons + .setting-note { margin: -8px 0 16px; }
 .mode-buttons + .status { margin-top: 8px; }
 
 /* Setup help and the chime test are needed once or rarely, so they are closed until asked for.
@@ -262,6 +267,25 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
    that is still recording shows from anywhere on the page. */
 .state-bar { position: sticky; top: 0; z-index: 2; margin: 0 -4px 8px; padding: 6px 4px; background: var(--bg); }
 .state-bar .transport { margin: 0; }
+/* Each item of the bar is a button that goes to its section of the tab: the state and the time to
+   X8 buttons, the levels to Levels, the app, file and battery to the list they are in, the strip
+   to the waterfall. They look like the values they show, with a pointer and a focus ring, because
+   the bar is read far more often than it is pressed. */
+.bar-item { margin: 0; padding: 0; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bar-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* The app, the file's name without its extension, and the battery, on one small line. A long
+   file name wraps inside its own space, so nothing is cut off. */
+.bar-facts { display: flex; align-items: center; gap: 0 12px; width: 100%; min-height: 24px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.bar-facts .bar-file { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bar-battery { display: flex; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
+.bar-battery.low { color: var(--rec); font-weight: 600; }
+/* The newest part of the waterfall, while its box is ticked: the panel colour is the waterfall's
+   colour for silence, so the strip shows before any column has arrived. */
+.bar-fall { display: block; width: 100%; height: 24px; margin: 2px 0; background: var(--panel); }
+.bar-fall canvas { display: block; width: 100%; height: 100%; }
+.no-bat .bar-fall { display: none; }
+/* Text for screen readers only: where a press on an item of the bar goes. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The headphone volume is in the same bar, so it can be turned down from anywhere on the page.
    The value has a fixed width, so the slider keeps its length as the number changes. */
 .volume-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.6em; gap: 10px; align-items: center; min-height: 40px; }
@@ -269,9 +293,20 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .volume-line input { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
 .state-bar .setting-note { margin: 0 0 4px; }
 .mini-meters { display: flex; align-items: flex-end; gap: 3px; height: 24px; margin: 0 12px 0 auto; align-self: center; }
-.mini-meters span { display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--line) 35%, transparent); }
+.mini-meters span { position: relative; display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--line) 35%, transparent); }
 .mini-meters i { width: 100%; border-radius: 1px; background: var(--accent); }
 .mini-meters .overload i { background: var(--rec); }
+/* Over 0 dBFS in a 32-bit float file, which does not clip there: the bar keeps its colour and
+   gets a cap in the text colour. */
+.mini-meters .above i, .meter.above .bar { border-top: 2px solid var(--text); }
+/* AUTO REC's two levels, as lines across each input's bar while AUTO REC is on: START LEVEL is
+   the thicker one. They reach 1 px past the bar on each side, so they show on a full bar. */
+.mark { position: absolute; left: -1px; right: -1px; height: 0; border-top: 1px solid var(--text); transform: translateY(50%); pointer-events: none; }
+.mark.start { border-top-width: 2px; }
+/* Under the meters: which line is which, with each level as REC SETTINGS has it. */
+.meter-key { display: flex; flex-wrap: wrap; gap: 0 12px; margin: -12px 0 20px; color: var(--muted); font-size: 13px; }
+.meter-key > span { white-space: nowrap; }
+.meter-key .mark { position: static; display: inline-block; width: 12px; margin-right: 4px; vertical-align: middle; transform: none; }
 /* The X8's own button names, but the X8 stops with its HOME button, so that one says STOP
    with HOME under it. */
 .x8-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -296,8 +331,10 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .meters { display: grid; grid-template-columns: 3.5rem repeat(6, 1fr); gap: 6px 4px; align-items: end; margin: 0 0 20px; }
 .meter-row { align-self: center; color: var(--muted); font-size: 13px; }
 .meter { display: flex; flex-direction: column; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
-.meter .over { width: 100%; height: 14px; text-align: center; color: var(--rec); font-size: 10px; font-weight: 600; line-height: 14px; }
-.meter .track { display: flex; align-items: flex-end; width: 12px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--line) 35%, transparent); }
+.meter .over { width: 100%; height: 14px; text-align: center; color: var(--rec); font-size: 10px; font-weight: 600; line-height: 14px; white-space: nowrap; }
+/* The same line in a 32-bit float file: a fact, not a warning, so it is not red. */
+.meter.above .over { color: var(--muted); font-weight: 400; }
+.meter .track { position: relative; display: flex; align-items: flex-end; width: 12px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--line) 35%, transparent); }
 .meter .bar { width: 100%; border-radius: 2px; background: var(--accent); }
 .meter.overload .bar { background: var(--rec); }
 .meter .value { color: var(--muted); }
@@ -363,6 +400,10 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .setting-table { display: grid; grid-template-columns: auto repeat(var(--columns), 1fr); gap: 6px 8px; align-items: center; margin: 0 0 16px; }
 .setting-head { color: var(--muted); font-size: 13px; }
 .setting-row { white-space: nowrap; }
+/* A control of a track that is stereo linked has a padlock in front of it. */
+.linked-control { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.linked-control > :not(.link-lock) { flex: 1; min-width: 0; }
+.link-lock { display: flex; flex: none; color: var(--muted); }
 /* A track's GAIN: lower, the X8's value, higher. Tabular figures keep the buttons still. */
 .gain { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; }
 .gain .command { min-height: 44px; padding: 0; font-size: 18px; }
