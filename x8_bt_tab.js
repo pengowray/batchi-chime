@@ -80,7 +80,7 @@
         notSent: function (name) { return name + ': not sent. The connection to the X8 failed.'; },
         /* How far the X8's output is turned down, as the X8's own OUTPUT LEVEL is written. */
         volume: function (down) { return (down === 0 ? '0' : '-' + down) + ' dB'; },
-        volumeName: 'Headphone volume',
+        volumeName: 'X8 volume',
         unknownResult: function (code) { return 'Result ' + code + ' from the X8 is newer than this page. Reload the page.'; }
     };
 
