@@ -44,10 +44,10 @@
         build: function (build) { return 'bat firmware B' + build; },
         codeInUse: 'Remote code in use',
         lockChecking: 'Checking whether the X8 needs its code\u2026',
-        lockSending: 'Sending the remote code\u2026',
-        lockNeedsCode: 'This X8 needs its remote code.',
-        lockWrong: 'Remote code wrong: enter the 6 digits on the X8\u2019s SETTINGS, Phone tab.',
-        lockSilent: 'No answer from the X8 to the remote code. Disconnect, then connect again.',
+        lockSending: 'Sending the Remote code\u2026',
+        lockNeedsCode: 'This X8 needs its Remote code.',
+        lockWrong: 'Remote code wrong. The right code is on the X8\u2019s SETTINGS, Phone tab.',
+        lockSilent: 'No answer from the X8 to the Remote code. Disconnect, then connect again.',
         /* The X8 answered twice that the unlock's time was not later than the last one's.
            Why is not known here. */
         lockTime: 'Remote code not accepted. Connect again.',
@@ -774,7 +774,7 @@
             if (code === null) {
                 lock = 'needs-code';
                 /* An X8 that can give its code is asked with a button, so the editor stays
-                   closed until Enter remote code is pressed. */
+                   closed until Enter Remote code is pressed. */
                 if (B.codeAskOffered(batStatus)) show();
                 else askForCode();
                 return;
