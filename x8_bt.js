@@ -916,7 +916,8 @@
     const KNOWN_CONNECT_WAIT_MS = 15000;
     /* All the tries together, and the waits between them. */
     const KNOWN_TRIES_MS = 40000;
-    const ADVERTISEMENT_WAIT_MS = 5000;
+    /* Short enough that the chooser can still open after it: Chrome lets a press open one for about 5 s. */
+    const ADVERTISEMENT_WAIT_MS = 3000;
     const KNOWN_TRIES = 4;
     /* No new try starts with less than this left of KNOWN_TRIES_MS. */
     const KNOWN_LAST_TRY_MS = 3000;
@@ -937,38 +938,66 @@
             .finally(function () { stop.abort(); });
     }
 
+    /* How a failed gatt.connect() is tried again. Timed from Chrome on Linux with an X8 in
+       range (2026-12-09, 14 connects):
+       - "Connection attempt failed" came after 1.6 to 7 s, and the next try, made at once,
+         connected in under 1 ms every time. So such a failure is tried again without a wait.
+       - "Bluetooth Device is no longer in range" came in under 3 ms, six times in a row: the
+         computer's Bluetooth had dropped the X8 from its list, and only a scan brings it
+         back. Trying again at once does nothing. */
+    const QUICK_FAILURE_MS = 250;
+    const CHOSEN_TRIES = 3;
+
+    /* gatt.connect() on a device the chooser has just given, up to CHOSEN_TRIES times. A
+       first try that fails is common on Android too, and without this the user had to press
+       Connect and pick the X8 again. */
+    async function connectChosen(device) {
+        for (let attempt = 1; ; attempt += 1) {
+            try {
+                return await within(KNOWN_CONNECT_WAIT_MS, device.gatt.connect());
+            } catch (error) {
+                if (error.timedOut) device.gatt.disconnect();
+                if (attempt >= CHOSEN_TRIES) throw error;
+            }
+        }
+    }
+
     /* Connects to the device that this browser was given on an earlier visit, with no
        chooser. Returns { device, server }, or null when the browser cannot list its devices
        (navigator.bluetooth.getDevices), no longer has this one, or cannot reach it.
-       When the browser refuses a try there is another, up to KNOWN_TRIES in KNOWN_TRIES_MS.
-       Some versions of Chrome connect to a remembered device only after an advertisement
-       from it, so each later try waits a few seconds for one, and goes ahead without it: with
-       an X8 in range, Chrome on Linux often refused the first try after 6 to 9 s and connected
-       on the next (2026-12-07), and on 2026-12-09 it refused two in a row in 14.5 s. */
+       A try that fails after a while is made again at once, up to KNOWN_TRIES in
+       KNOWN_TRIES_MS. A try that fails at once means the browser's Bluetooth does not list
+       the device: the page then watches for an advertisement for a few seconds, which can
+       start a scan, and tries once more. If that fails at once too, this returns null
+       straight away, while the press that started it still lets the chooser open: the
+       chooser scans, and picking the X8 there connects. */
     async function connectKnown(deviceId) {
         const bluetooth = root.navigator.bluetooth;
         if (!deviceId || !bluetooth.getDevices) return null;
         let device = null;
         const until = Date.now() + KNOWN_TRIES_MS;
-        const tryOnce = async function () {
-            const wait = Math.min(KNOWN_CONNECT_WAIT_MS, until - Date.now());
-            return { device: device, server: await within(wait, device.gatt.connect()) };
-        };
         try {
             const devices = await bluetooth.getDevices();
             device = devices.find(function (known) { return known.id === deviceId; });
             if (!device) return null;
+            let quickFailures = 0;
             for (let attempt = 1; ; attempt += 1) {
+                const started = Date.now();
                 try {
-                    return await tryOnce();
+                    const wait = Math.min(KNOWN_CONNECT_WAIT_MS, until - Date.now());
+                    return { device: device, server: await within(wait, device.gatt.connect()) };
                 } catch (error) {
-                    if (error.timedOut || attempt >= KNOWN_TRIES || until - Date.now() < KNOWN_LAST_TRY_MS) throw error;
+                    /* The browser may still be connecting, so that is stopped. */
+                    if (error.timedOut) device.gatt.disconnect();
+                    if (attempt >= KNOWN_TRIES || until - Date.now() < KNOWN_LAST_TRY_MS) return null;
                 }
-                if (device.watchAdvertisements) await seen(device).catch(function () {});
+                if (Date.now() - started < QUICK_FAILURE_MS) {
+                    quickFailures += 1;
+                    if (quickFailures >= 2) return null;
+                    if (device.watchAdvertisements) await seen(device).catch(function () {});
+                }
             }
         } catch (error) {
-            /* The browser may still be connecting, so that is stopped. */
-            if (error.timedOut) device.gatt.disconnect();
             return null;
         }
     }
@@ -995,12 +1024,12 @@
             filters: [{ name: 'Portacapture X8' }, { name: 'Portacapture X6' }, { services: [SERVICE] }],
             optionalServices: [SERVICE]
         });
-        const server = known ? known.server : await device.gatt.connect();
+        const server = known ? known.server : await connectChosen(device);
         let opened = await attach(device, server, handlers, options);
         if (!await opened.heard(FIRST_NOTIFICATION_MS)) {
             await opened.end(true);
             await new Promise(function (resolve) { setTimeout(resolve, SILENT_RETRY_GAP_MS); });
-            opened = await attach(device, await within(KNOWN_CONNECT_WAIT_MS, device.gatt.connect()), handlers, options);
+            opened = await attach(device, await connectChosen(device), handlers, options);
         }
         const current = opened;
         return {

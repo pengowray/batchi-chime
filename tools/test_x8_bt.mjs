@@ -538,7 +538,7 @@ test('a write that the browser refuses as already in progress is tried again, an
     assert.equal(written.length, 1);
 });
 
-test('a remembered X8 that refuses a connection is tried up to 4 times, without the chooser', async () => {
+test('a remembered X8: a slow failure is tried again at once, and two failures at once open the chooser', async () => {
     const characteristic = () => {
         const self = Object.assign(new EventTarget(), {
             startNotifications: async () => {},
@@ -550,7 +550,8 @@ test('a remembered X8 that refuses a connection is tried up to 4 times, without 
         });
         return self;
     };
-    const setUp = (refusals, watchAdvertisements) => {
+    /* `refusals` connects fail, each after `afterMs`. */
+    const setUp = (refusals, afterMs, watchAdvertisements) => {
         const asked = [];
         const server = { getPrimaryService: async () => ({ getCharacteristic: async () => characteristic() }) };
         const device = Object.assign(new EventTarget(), {
@@ -558,7 +559,10 @@ test('a remembered X8 that refuses a connection is tried up to 4 times, without 
             gatt: {
                 connect: async () => {
                     asked.push('connect');
-                    if (asked.filter((what) => what === 'connect').length <= refusals) throw new Error('Connection attempt failed.');
+                    if (asked.filter((what) => what === 'connect').length <= refusals) {
+                        await new Promise((resolve) => setTimeout(resolve, afterMs));
+                        throw new Error('Connection attempt failed.');
+                    }
                     return server;
                 },
                 disconnect: () => { asked.push('disconnect'); }
@@ -574,17 +578,59 @@ test('a remembered X8 that refuses a connection is tried up to 4 times, without 
     const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
     try {
         for (const watch of [undefined, async () => { throw new Error('not supported'); }]) {
-            let asked = setUp(1, watch);
-            const x8 = await B.connect({}, { deviceId: 'known' });
-            assert.equal(x8.chosen, false);
-            assert.deepEqual(asked, ['connect', 'connect']);
-            asked = setUp(3, watch);
+            /* Slow failures: up to 4 tries. */
+            let asked = setUp(3, 300, watch);
             assert.equal((await B.connect({}, { deviceId: 'known' })).chosen, false);
             assert.deepEqual(asked, ['connect', 'connect', 'connect', 'connect']);
-            asked = setUp(4, watch);
+            asked = setUp(4, 300, watch);
             await assert.rejects(B.connect({}, { deviceId: 'known' }), /closed/);
             assert.deepEqual(asked, ['connect', 'connect', 'connect', 'connect', 'chooser']);
+            /* Failures at once: one more try, then the chooser. */
+            asked = setUp(1, 0, watch);
+            assert.equal((await B.connect({}, { deviceId: 'known' })).chosen, false);
+            assert.deepEqual(asked, ['connect', 'connect']);
+            asked = setUp(2, 0, watch);
+            await assert.rejects(B.connect({}, { deviceId: 'known' }), /closed/);
+            assert.deepEqual(asked, ['connect', 'connect', 'chooser']);
         }
+    } finally {
+        if (before) Object.defineProperty(globalThis, 'navigator', before); else delete globalThis.navigator;
+    }
+});
+
+test('a device the chooser gave is connected to up to 3 times', async () => {
+    const asked = [];
+    let refusals = 2;
+    const characteristic = () => {
+        const self = Object.assign(new EventTarget(), {
+            startNotifications: async () => {},
+            writeValueWithResponse: async () => {
+                self.value = new DataView(Uint8Array.of(4).buffer);
+                self.dispatchEvent(new Event('characteristicvaluechanged'));
+            }
+        });
+        return self;
+    };
+    const device = Object.assign(new EventTarget(), {
+        id: 'new', name: 'X8',
+        gatt: {
+            connect: async () => {
+                asked.push('connect');
+                if (asked.length <= refusals) throw new Error('Connection attempt failed.');
+                return { getPrimaryService: async () => ({ getCharacteristic: async () => characteristic() }) };
+            },
+            disconnect: () => {}
+        }
+    });
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth: { requestDevice: async () => device } } });
+    try {
+        assert.equal((await B.connect({}, {})).chosen, true);
+        assert.equal(asked.length, 3);
+        asked.length = 0;
+        refusals = 3;
+        await assert.rejects(B.connect({}, {}), /Connection attempt failed/);
+        assert.equal(asked.length, 3);
     } finally {
         if (before) Object.defineProperty(globalThis, 'navigator', before); else delete globalThis.navigator;
     }
