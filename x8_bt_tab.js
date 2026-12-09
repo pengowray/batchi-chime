@@ -85,7 +85,7 @@
         popup: function (text) {
             const words = {
                 'ERROR 7': 'non supported', 'ERROR 33': 'no master track',
-                'CAUTION 3': 'No File', 'CAUTION 5': 'NO CARD', 'CAUTION 12': 'No Armed Track', 'CAUTION 17': 'MARK FULL',
+                'CAUTION 3': 'No File', 'CAUTION 5': 'No Card', 'CAUTION 12': 'No Armed Track', 'CAUTION 17': 'MARK FULL',
                 'CAUTION 18': 'NO MASTER TRACK', 'CAUTION 26': 'File Protected', 'CAUTION 27': 'File Length',
                 'CONFIRM 1': 'phantom power question'
             }[text];
