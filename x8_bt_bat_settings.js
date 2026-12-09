@@ -18,6 +18,9 @@
    x8_bt_tab.js sends nothing else and turns off detections and the waterfall, because the link
    uses CPU time too.
 
+   The Mute while recording switch is shown twice: with the Sound page's switches, and beside
+   Record as Headphones while recording, Muted or Playing. Both show the X8's value.
+
    x8_bt_tab.js calls X8BluetoothBatSettings.setUp once. */
 (function () {
     const B = window.X8Bluetooth;
@@ -60,6 +63,10 @@
 
     const TEXT = {
         heading: 'Bat settings',
+        /* The two choices beside Record, for the Mute while recording switch: on, then off. */
+        headphones: 'Headphones while recording',
+        headphonesMuted: 'Muted',
+        headphonesPlaying: 'Playing',
         none: '–',
         closed: 'Bat settings need BAT DETECTOR open on the X8.',
         testing: 'Bat settings are locked until the CPU test ends.',
@@ -136,10 +143,11 @@
 
     /* `tuning` is the place for the tuning of the listening mode, and `container` the place for
        the rest. `request(bytes, match, ms)` gives the first packet that `match` accepts, or null.
-       `testChanged()` is called when the CPU test starts or ends.
+       `testChanged()` is called when the CPU test starts or ends. `headphones` is the place
+       beside Record for the Mute while recording switch.
        Returns { packet(parsed), show(status), poll(), testing(), reset() }: `status` is the
        latest bat status, or null for an X8 without bat firmware. */
-    function setUp(tuning, container, request, testChanged) {
+    function setUp(tuning, container, request, testChanged, headphones) {
         /* The X8's values by the settings' numbers, or null before it has sent them. */
         let values = null;
         /* What the X8 offers: { switches, listen, inputs, testing }. */
@@ -153,6 +161,8 @@
         let sent = null;
         const names = {};
         const notes = {};
+        /* A second line for a setting that is shown in two places, by the setting's number. */
+        const secondNotes = {};
         const draws = [];
 
         const open = function () { return status !== null && (status.screenOpen || status.playbackOpen); };
@@ -194,9 +204,11 @@
         }
 
         function note(number, text) {
-            if (!notes[number]) return;
-            notes[number].textContent = text;
-            notes[number].hidden = text === '';
+            [notes[number], secondNotes[number]].forEach(function (line) {
+                if (!line) return;
+                line.textContent = text;
+                line.hidden = text === '';
+            });
         }
 
         function noteFor(number, name) {
@@ -324,6 +336,40 @@
             });
             return [row, noteFor(number, name)];
         }
+
+        /* Headphones while recording, beside Record: the Mute while recording switch as two
+           choices, Muted for on and Playing for off. The X8 applies a change at once, also
+           during a take, so Playing lets the rest of a take that began muted be heard. */
+        (function () {
+            const number = N.MUTE_WHILE_RECORDING;
+            const field = make('fieldset', 'choice setting');
+            field.dataset.count = '2';
+            field.append(make('legend', '', TEXT.headphones));
+            const inputs = [[1, TEXT.headphonesMuted], [0, TEXT.headphonesPlaying]].map(function (option) {
+                const label = make('label');
+                const input = make('input');
+                input.type = 'radio';
+                input.name = 'bt-bat-headphones';
+                input.addEventListener('change', function () { ask(number, option[0]); });
+                label.append(input, make('span', '', option[1]));
+                field.append(label);
+                return { input: input, value: option[0] };
+            });
+            secondNotes[number] = make('p', 'setting-note');
+            secondNotes[number].setAttribute('role', 'status');
+            secondNotes[number].hidden = true;
+            headphones.append(field, secondNotes[number]);
+            draws.push(function () {
+                const value = values === null ? undefined : values[number];
+                const asked = askedFor(number);
+                inputs.forEach(function (one) {
+                    one.input.checked = one.value === value;
+                    one.input.disabled = !usable();
+                    one.input.parentNode.classList.toggle('asked', one.value === asked);
+                });
+                field.setAttribute('aria-busy', String(asked !== undefined));
+            });
+        }());
 
         /* The tuning of the listening mode in use. */
 
@@ -607,6 +653,7 @@
             const known = status !== null && status.build >= B.SETTINGS_BUILD;
             container.hidden = !known;
             tuning.hidden = !known;
+            headphones.hidden = !known;
             draws.forEach(function (one) { one(); });
         }
 

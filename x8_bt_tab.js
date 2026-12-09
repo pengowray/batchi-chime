@@ -331,7 +331,14 @@
 
         /* BAT DETECTOR's own settings and its CPU test (x8_bt_bat_settings.js). While the test
            runs nothing else is asked of the X8. */
-        const batSettings = window.X8BluetoothBatSettings.setUp(element('bt-tuning'), element('bt-bat-settings'), request, function () { show(); });
+        const batSettings = window.X8BluetoothBatSettings.setUp(element('bt-tuning'), element('bt-bat-settings'), request, function () { show(); }, element('bt-headphones'));
+
+        /* Bat firmware with bat settings (B303) says what its Mute while recording switch is,
+           so Headphones while recording is that switch, as Muted or Playing (x8_bt_bat_settings.js).
+           Earlier bat firmware gets the three choices that the Tascam X8 tab has. */
+        function muteSwitchKnown() {
+            return batStatus !== null && batStatus.build >= B.SETTINGS_BUILD;
+        }
 
         /* A picture of the X8's screen, and touches on it (x8_bt_screen.js). */
         const screen = window.X8BluetoothScreen.setUp(element('bt-screen'), request, send);
@@ -526,6 +533,9 @@
             /* The X8 runs the bat commands only while BAT DETECTOR is open. The buttons that
                open it stay on. */
             const closed = present && !batStatus.screenOpen;
+            /* The place of the three choices is hidden, not the choices: they are the Tascam
+               X8 tab's too. */
+            element('bt-mute-slot').hidden = muteSwitchKnown();
             section.querySelectorAll('#bt-bat .command, #bt-bat .send').forEach(function (command) {
                 command.disabled = busy || batSettings.testing() || (closed && command.dataset.screen === undefined);
             });
@@ -1054,8 +1064,11 @@
         });
         const C = B.BAT_COMMAND;
         element('bt-clock').addEventListener('click', function () { command(element('bt-clock').textContent, C.SET_CLOCK, 0); });
-        /* The argument is the Headphones while recording choice: 0 the X8's setting, 1 muted, 2 playing. */
-        element('bt-start').addEventListener('click', function () { command(element('bt-start').textContent, C.START, shared.muteChoice()); });
+        /* The argument is the Headphones while recording choice: 0 the X8's setting, 1 muted, 2 playing.
+           Where Muted and Playing are the X8's switch itself, the take uses the switch: 0. */
+        element('bt-start').addEventListener('click', function () {
+            command(element('bt-start').textContent, C.START, muteSwitchKnown() ? 0 : shared.muteChoice());
+        });
         /* One press of an X8 button for a recorder button, with the result in the commands' line. */
         function pressFor(name, key) {
             shared.showStatus(panel, '');
