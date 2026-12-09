@@ -692,6 +692,10 @@ test('the bat settings: a request, a change, and the two packets that answer', (
     assert.equal(type, 'bat-settings');
     assert.deepEqual([values[N.LOWEST_BAT_CALL], values[N.AUTO_VOLUME], values[N.LISTEN_TO], values[N.HET_TUNING], values[N.COMB_TUNING], values[N.FD_DIVISION], values[N.TE_FACTOR]],
         [3, 2, 5, 525, 31, 4, 5]);
+    // From B316 the COMB tuning's byte is PITCH's factor: 3 is a division of 16.
+    assert.equal(B.parse(bytes('44 52 30 20 42 47 04 08 02 b3 02 0d 03 54')).values[N.PITCH_FACTOR], 3);
+    assert.equal(B.PITCH_FACTORS[3], 16);
+    assert.equal(hex(B.setBatSetting(N.PITCH_FACTOR, 5)), '44 52 30 41 42 47 27 00 00 05 00 00 00 00');
     assert.deepEqual(Object.keys(values).map(Number).filter((n) => n < 32 && values[n] === 1), [N.GUANO, N.BACKLIGHT_OFF, N.REMOTE_CODE]);
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 48 07 ff ff 3f 33 00 34 00')),
         { type: 'bat-offered', switches: 0x7ffff, listen: [0, 1, 2, 3, 4, 5], testing: false, inputs: ['3', '4'] });
@@ -702,7 +706,7 @@ test('the bat settings: a request, a change, and the two packets that answer', (
 test('every bat setting has its own number, as docs/BLUETOOTH.md lists them', () => {
     const numbers = Object.values(B.BAT_SETTING);
     assert.equal(new Set(numbers).size, numbers.length);
-    assert.deepEqual(numbers.slice().sort((a, b) => a - b), [...Array(21).keys(), 32, 33, 34, 35, 36, 37, 38]);
+    assert.deepEqual(numbers.slice().sort((a, b) => a - b), [...Array(21).keys(), 32, 33, 34, 35, 36, 37, 38, 39]);
 });
 
 test('the CPU test: start, stop, its state, and reading its log', () => {

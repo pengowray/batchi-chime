@@ -88,13 +88,16 @@
         MIX_FILE: 0, GUANO: 1, PAUSE_WITH_REC: 2, MUTE_WHILE_RECORDING: 3, SPEAKER: 4, BATTERIES_ON_WEAK_USB: 5,
         CLOCK_FROM_CHIMES: 6, PHONE_REMOTE: 7, OLDER_COMB: 8, FASTER_RETURN: 9, LATER_LOW_GAIN: 10, BACKLIGHT_OFF: 11,
         DEBUG_INFO: 12, FREEZE_SCREEN: 13, MARK_BATS: 14, MARK_TONES: 15, MARK_AUDIBLE: 16, MARK_CLICKS: 17, REMOTE_CODE: 18, MONO: 19, LONG_PRE_REC: 20,
-        LOWEST_BAT_CALL: 32, AUTO_VOLUME: 33, LISTEN_TO: 34, HET_TUNING: 35, COMB_TUNING: 36, FD_DIVISION: 37, TE_FACTOR: 38
+        LOWEST_BAT_CALL: 32, AUTO_VOLUME: 33, LISTEN_TO: 34, HET_TUNING: 35, COMB_TUNING: 36, FD_DIVISION: 37, TE_FACTOR: 38, PITCH_FACTOR: 39
     };
     const SWITCH_COUNT = 21;
     /* The values that LOWEST_BAT_CALL (kHz), FD_DIVISION and TE_FACTOR count along. */
     const LOWEST_BAT_CALLS = [14, 16, 18, 20, 25];
     const FD_DIVISIONS = [4, 8, 10, 16, 20];
     const TE_FACTORS = [5, 8, 10, 16, 20, 32];
+    /* PITCH's factor can be read and set from this build. Its byte held the COMB tuning before B312. */
+    const PITCH_FACTOR_BUILD = 316;
+    const PITCH_FACTORS = [4, 8, 10, 16, 20, 32];
     /* Where the CPU test's log is in the X8's memory, and the most bytes in one read. */
     const CPU_LOG = 0x87efb000;
     const READ_BYTES = 200;
@@ -874,6 +877,7 @@
                 values[BAT_SETTING.COMB_TUNING] = bytes[12];
                 values[BAT_SETTING.FD_DIVISION] = bytes[13] & 0x0f;
                 values[BAT_SETTING.TE_FACTOR] = bytes[13] >> 4;
+                values[BAT_SETTING.PITCH_FACTOR] = Math.min(bytes[12], PITCH_FACTORS.length - 1);
                 return { type: 'bat-settings', values: values };
             }
             if (number === BAT.OFFERED) {
@@ -1349,6 +1353,7 @@
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
+        PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
         CODE_ASK_BUILD: CODE_ASK_BUILD, CODE_ASK: CODE_ASK, CODE_ASK_EVERY_MS: CODE_ASK_EVERY_MS, CODE_ASK_FOR_MS: CODE_ASK_FOR_MS,

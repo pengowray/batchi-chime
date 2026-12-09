@@ -82,6 +82,7 @@
         combTuning: 'COMB tuning',
         fdDivision: 'FD: divide frequency by',
         teFactor: 'TE: slow down by',
+        pitchFactor: 'PITCH: divide frequency by',
         kilohertz: function (value) { return value.toFixed(1) + ' kHz'; },
         comb: function (first) { return first + ', ' + (first + 30) + ', ' + (first + 60) + ' kHz'; },
         /* One of the 6 choices of Listen to, from the names of the inputs that are on. */
@@ -378,7 +379,8 @@
             1: slider(N.HET_TUNING, TEXT.hetTuning, function () { return lowestKhz() * 10; }, 950, 5, function (value) { return TEXT.kilohertz(value / 10); }),
             2: slider(N.COMB_TUNING, TEXT.combTuning, lowestKhz, 36, 1, TEXT.comb),
             3: choice(N.FD_DIVISION, TEXT.fdDivision, B.FD_DIVISIONS.map(String)),
-            4: choice(N.TE_FACTOR, TEXT.teFactor, B.TE_FACTORS.map(function (factor) { return factor + '×'; }))
+            4: choice(N.TE_FACTOR, TEXT.teFactor, B.TE_FACTORS.map(function (factor) { return factor + '×'; })),
+            5: choice(N.PITCH_FACTOR, TEXT.pitchFactor, B.PITCH_FACTORS.map(String))
         };
         const modeBoxes = {};
         Object.keys(modes).forEach(function (mode) {
@@ -389,7 +391,8 @@
         draws.push(function () {
             Object.keys(modeBoxes).forEach(function (mode) {
                 /* Only the older COMB has a tuning. */
-                modeBoxes[mode].hidden = values === null || !open() || status.mode !== Number(mode) || (mode === '2' && values[N.OLDER_COMB] !== 1);
+                modeBoxes[mode].hidden = values === null || !open() || status.mode !== Number(mode) || (mode === '2' && values[N.OLDER_COMB] !== 1) ||
+                    (mode === '5' && status.build < B.PITCH_FACTOR_BUILD);
             });
         });
 

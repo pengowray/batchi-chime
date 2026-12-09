@@ -87,7 +87,7 @@
            that the fake offers. `dropBatSets` leaves settings messages without an answer. */
         batSettings: {
             0: 1, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 1, 12: 0, 13: 0, 14: 1, 15: 1, 16: 0, 17: 0,
-            18: kind === 'locked' ? 1 : 0, 19: 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2
+            18: kind === 'locked' ? 1 : 0, 19: 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2, 39: 2
         },
         /* The Mono switch came with B315. */
         batOffered: build >= B.PHONE_VOLUME_BUILD ? 0x1fffff : 0x7ffff,
@@ -701,8 +701,9 @@
         function sendBatSettings() {
             const v = fake.batSettings;
             let on = 0;
-            for (let i = 0; i < 20; i += 1) on |= v[i] << i;
-            toPage(from(B.CLASS.SETTING, [0x42, 0x47, on >> 16, on >> 8 & 0xff, on & 0xff, v[32] | v[33] << 3 | v[34] << 5, v[35] >> 8, v[35] & 0xff, v[36], v[37] | v[38] << 4]));
+            for (let i = 0; i < 21; i += 1) on |= (v[i] || 0) << i;
+            toPage(from(B.CLASS.SETTING, [0x42, 0x47, on >> 16, on >> 8 & 0xff, on & 0xff, v[32] | v[33] << 3 | v[34] << 5, v[35] >> 8, v[35] & 0xff,
+                build >= B.PITCH_FACTOR_BUILD ? v[39] : v[36], v[37] | v[38] << 4]));
             const name = function (text) { return [text ? text.charCodeAt(0) : 0, text && text.length > 1 ? text.charCodeAt(1) : 0]; };
             const offered = fake.batOffered;
             toPage(from(B.CLASS.SETTING, [0x42, 0x48, offered >> 16, offered >> 8 & 0xff, offered & 0xff, fake.batListen | (fake.test.running ? 0x80 : 0)]
@@ -712,11 +713,12 @@
             const v = fake.batSettings;
             const N = B.BAT_SETTING;
             if (fake.test.running || number === N.REMOTE_CODE || v[number] === undefined) return;
+            if (number === N.PITCH_FACTOR && build < B.PITCH_FACTOR_BUILD) return;
             if (number < 32) {
                 if (fake.batOffered >> number & 1) v[number] = value === 0 ? 0 : 1;
                 return;
             }
-            const last = { 32: 4, 33: 2, 34: 5, 35: 950, 36: 36, 37: 4, 38: 5 }[number];
+            const last = { 32: 4, 33: 2, 34: 5, 35: 950, 36: 36, 37: 4, 38: 5, 39: 5 }[number];
             v[number] = Math.min(value, last);
             const lowest = B.LOWEST_BAT_CALLS[v[N.LOWEST_BAT_CALL]];
             v[N.HET_TUNING] = Math.max(Math.round(v[N.HET_TUNING] / 5) * 5, lowest * 10);
