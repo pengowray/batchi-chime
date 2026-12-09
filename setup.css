@@ -275,8 +275,9 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .bar-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* The app, the file's name without its extension, and the battery, on one small line. A long
    file name wraps inside its own space, so nothing is cut off. */
-.bar-facts { display: flex; align-items: baseline; gap: 0 12px; width: 100%; min-height: 24px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.bar-facts .bar-file { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bar-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; width: 100%; min-height: 24px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+/* Beside the longest app name the file's name goes to a second line, with the battery. */
+.bar-facts .bar-file { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
 .bar-battery { display: flex; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
 .bar-battery.low { color: var(--rec); font-weight: 600; }
 /* The newest part of the waterfall, while its box is ticked: the panel colour is the waterfall's
