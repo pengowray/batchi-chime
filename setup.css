@@ -382,6 +382,11 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .ask-number .label { display: block; color: var(--muted); font-size: 13px; }
 .ask-number strong { display: block; font-size: clamp(36px, 11vw, 44px); line-height: 1.05; font-weight: 600; }
 .ask-step { min-height: calc(2 * 1.45em); margin: 0 0 8px; }
+/* The X8's three-line button, drawn in a step as it looks on the X8: white lines on the screen's purple bar. */
+.x8-menu-icon { vertical-align: -3px; margin: 0 1px; padding: 1px 3px; border-radius: 3px; background: #3a2a80; color: #fff; }
+/* The file line's NO CARD, with its icon. */
+.no-card { color: var(--rec); font-weight: 600; }
+.no-card-icon { vertical-align: -2px; margin-right: 4px; }
 .code-ask .plain { margin: 0 0 12px; }
 #bt-code-ask-note { margin: 0 0 12px; }
 

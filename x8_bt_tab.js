@@ -62,8 +62,10 @@
         codeAskWaiting: 'Waiting for the X8 to answer\u2026',
         codeAskStep: function (state, number) {
             return {
-                1: 'On the X8: open BAT DETECTOR, then SETTINGS, then the Phone tab.',
-                2: 'On the X8: open SETTINGS, then the Phone tab.',
+                /* {menu} is drawn as the button itself (MENU_ICON): BAT DETECTOR's
+                   three-line button opens SETTINGS, and nothing on that screen says so. */
+                1: 'On the X8: open BAT DETECTOR, press {menu} at the top left of the screen, then the Phone tab.',
+                2: 'On the X8: press {menu} at the top left of the screen, then the Phone tab.',
                 3: 'On the X8: press \u201cGive code to phone showing\u00a0' + number + '\u201d.'
             }[state] || TEXT.codeAskWaiting;
         },
@@ -75,15 +77,20 @@
         batDetector: 'BAT DETECTOR',
         batPlayback: 'BAT PLAYBACK',
         /* A pop-up on the X8's screen. The X8 sends only a kind and a number, such as
-           ERROR 33. The words of the errors and the caution are the ones its screen showed;
-           CONFIRM 1 is its question about phantom power. */
+           ERROR 33, and this line gives the pop-up's words in place of the number where
+           they are known. Seen on an X8 with its number: ERROR 7, ERROR 33, CAUTION 5,
+           CAUTION 12 and CONFIRM 1 (its question about phantom power). The other cautions
+           are from the firmware's notes (docs/HOMEBREW.md there: a caution's number is its
+           pop-up code less 4) and have not been seen over Bluetooth. */
         popup: function (text) {
             const words = {
-                'ERROR 7': 'non supported', 'ERROR 33': 'no master track', 'CAUTION 12': 'No Armed Track',
+                'ERROR 7': 'non supported', 'ERROR 33': 'no master track',
+                'CAUTION 3': 'No File', 'CAUTION 5': 'NO CARD', 'CAUTION 12': 'No Armed Track', 'CAUTION 17': 'MARK FULL',
+                'CAUTION 18': 'NO MASTER TRACK', 'CAUTION 26': 'File Protected', 'CAUTION 27': 'File Length',
                 'CONFIRM 1': 'phantom power question'
             }[text];
             const question = text.indexOf('CONFIRM') === 0;
-            return 'Message on the X8\u2019s screen: ' + (words ? words + ' (' + text + ')' : text) + (question ? '. Answer it on the X8.' : '');
+            return 'Message on the X8\u2019s screen: ' + (words || text) + (question ? '. Answer it on the X8.' : '');
         },
         screenClosed: 'BAT DETECTOR is not open on the X8: open it to use the bat commands.',
         mode: function (name) { return 'Listening mode ' + name; },
@@ -128,6 +135,11 @@
 
     const REPLY_WAIT_MS = 2000;
     const STATUS_EVERY_MS = 2000;
+    /* The three-line button at the top left of BAT DETECTOR, which opens SETTINGS. */
+    const MENU_ICON = '<svg class="x8-menu-icon" viewBox="0 0 20 16" width="20" height="16" role="img" aria-label="the three-line button"><path d="M3 3.5h14M3 8h14M3 12.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    /* A micro SD card struck through, before the file line's NO CARD. */
+    const NO_CARD_ICON = '<svg class="no-card-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 1.5h5l2.5 2.5v10.5h-7.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M1.5 14.5l13-13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
+
     /* The X8 does not say when a caution closes, so its line goes after this long. */
     const CAUTION_MS = 8000;
     const RESULT_POLL_MS = 500;
@@ -328,8 +340,16 @@
 
         /* The current file's name, whole in the list and without its extension in the bar. */
         function showFile(name) {
-            setText('bt-file', name || TEXT.none);
-            setText('bt-bar-file', name ? name.replace(/\.[^.]+$/, '') : TEXT.none);
+            /* With no card in, the X8 gives NO CARD as the file's name: shown as a fault. */
+            const noCard = /^no card$/i.test((name || '').trim());
+            [['bt-file', name || TEXT.none], ['bt-bar-file', name ? name.replace(/\.[^.]+$/, '') : TEXT.none]].forEach(function (pair) {
+                const target = element(pair[0]);
+                if (target.dataset.shown === pair[1]) return;
+                target.dataset.shown = pair[1];
+                target.textContent = pair[1];
+                target.classList.toggle('no-card', noCard);
+                if (noCard) target.insertAdjacentHTML('afterbegin', NO_CARD_ICON);
+            });
         }
 
         /* The battery as an icon filled in eighths; null for a level not known. */
@@ -349,6 +369,18 @@
                     element(id).removeAttribute('title');
                 }
                 setText(id + '-text', known ? (low ? TEXT.batteryLow : '') : level === 9 ? TEXT.usbPower : TEXT.none);
+            });
+        }
+
+        /* A step of getting the code, with {menu} drawn as the X8's button. */
+        function showStep(text) {
+            const target = element('bt-code-ask-step');
+            if (target.dataset.shown === text) return;
+            target.dataset.shown = text;
+            target.textContent = '';
+            text.split('{menu}').forEach(function (part, index) {
+                if (index > 0) target.insertAdjacentHTML('beforeend', MENU_ICON);
+                target.append(part);
             });
         }
 
@@ -576,7 +608,7 @@
             element('bt-lock-buttons').hidden = element('bt-enter-code').hidden && element('bt-code-ask-start').hidden;
             if (asking) {
                 setText('bt-code-ask-number', String(asker.number));
-                setText('bt-code-ask-step', TEXT.codeAskStep(asker.state, asker.number));
+                showStep(TEXT.codeAskStep(asker.state, asker.number));
             }
             const askLine = element('bt-code-ask-note');
             askLine.hidden = !lockedOut || asking || askNote === '';
