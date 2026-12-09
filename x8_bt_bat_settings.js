@@ -41,7 +41,7 @@
             [N.MIX_FILE, 'MIX file', 'Overrides REC READY: no MIX file for BAT DETECTOR', 'MIX file is saved when MASTER REC READY is on in MANUAL'],
             [N.GUANO, 'GUANO metadata', 'No GUANO metadata. WAV files are stock X8 files', 'Each WAV file gets start time, recorder model, location'],
             [N.PAUSE_WITH_REC, 'Pause with REC', 'REC is ignored during a take, so takes have no gaps', 'REC pauses and resumes a take, with a MARK per pause'],
-            [N.LONG_PRE_REC, 'Longer PRE REC', 'PRE REC keeps 2 s, as in TASCAM\u2019s own apps', 'PRE REC keeps up to 8 s when the MIX file is off'],
+            [N.LONG_PRE_REC, 'Longer PRE REC', 'PRE REC keeps 2 s, as in TASCAM\u2019s own apps', 'PRE REC keeps up to 8 s, or 2 s while the MIX file is saved'],
             [N.BATTERIES_ON_WEAK_USB, 'Run from batteries on weak USB', 'A USB supply under 1.5 A can turn on POWER SAVE MODE', 'The X8 runs on its batteries, unless they are low'],
             [N.FASTER_RETURN, 'Faster return to high gain', 'High gain returns as on a stock X8', 'High gain returns 4 times sooner at 192 kHz'],
             [N.LATER_LOW_GAIN, 'High gain up to -1 dBFS', 'Low gain starts at -3 dBFS', 'Low gain starts at -1 dBFS. More risk of clipping']
