@@ -113,6 +113,8 @@ To try the tab with no adapter, open `http://localhost:8743/?fake-x8#x8bt`: a fa
 
 The connection does what TASCAM's Android app does: the serial port service's flow control (credits), every write with response, the app's 13 start-up requests in one write, and no answer to the X8's keep-alive. `?x8-no-credits` leaves the flow control out, in case the first test with an adapter needs it.
 
+The Android app (the `batchi-chime-android` repository) shows this page and keeps the connection itself, so that it lasts while the page is hidden. It puts its own function in place of `X8Bluetooth.connect`, and uses three things of the tab: `X8Bluetooth.onUserDisconnect`, which the tab calls when the user ends the connection or the tries to get it back; `X8BluetoothTab.attach()`, which takes a connection the app already holds; and `X8BluetoothTab.devices`, the remembered X8s, for their Remote codes. In a browser none of the three is used.
+
 ```bash
 node --test tools/test_x8_bt.mjs
 ```

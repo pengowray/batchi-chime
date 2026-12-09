@@ -1019,11 +1019,16 @@
             openLink(mine);
         }
 
+        /* The user ended the connection or the tries to get it back: with the button, or by
+           choosing another X8 in the list. A host that keeps the connection itself (the
+           Android app) is told through B.onUserDisconnect, because during the tries this
+           page has no connection of its own to end. */
         function disconnect() {
             const open = link;
             reconnectWanted = false;
             endLink('none');
             if (open) open.disconnect();
+            if (B.onUserDisconnect) B.onUserDisconnect();
         }
 
         /* A try that no press started did not reach the X8: the next one follows after a wait,
@@ -1254,6 +1259,16 @@
            first bytes of the X8's memory: await X8BluetoothTab.request(X8Bluetooth.readMemory(
            0x80000000, 16), function (parsed) { return parsed.type === 'memory'; }, 2000) */
         window.X8BluetoothTab.request = request;
+
+        /* For a host that keeps the connection itself (the Android app):
+           - attach() takes a connection that the host already holds, as a press of Connect
+             to X8 would, when this page has none and is not getting one. The host's
+             X8Bluetooth.connect then gives it at once.
+           - devices is the list of remembered X8s, for their Remote codes. */
+        window.X8BluetoothTab.attach = function () {
+            if (link === null && linkState !== 'connecting' && linkState !== 'reconnecting') connect();
+        };
+        window.X8BluetoothTab.devices = devices;
 
         showSupport();
         clearLive();
