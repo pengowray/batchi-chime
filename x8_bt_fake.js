@@ -7,7 +7,12 @@
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
-                           connection is locked until the page sends that code
+                           connection is locked until the page sends that code. Asked
+                           for its code (B315), the fake answers 3 times that no bat
+                           screen is open, 3 times that another bat screen is open, and
+                           3 times that the button is shown, and then gives the code.
+                           &fake-x8-phone-screen=none, other or phone keeps it at one
+                           of the three; FakeX8.give() then presses the button.
      ?fake-x8=unsupported  as a browser with no Web Bluetooth
 
    It puts a fake navigator.bluetooth in place, so the page's own X8Bluetooth.connect runs
@@ -23,6 +28,7 @@
     const B = window.X8Bluetooth;
     const kind = new URLSearchParams(location.search).get('fake-x8') || 'bat';
     const build = Number(new URLSearchParams(location.search).get('fake-x8-build')) || 315;
+    const phoneScreen = new URLSearchParams(location.search).get('fake-x8-phone-screen');
 
     const fake = {
         firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
@@ -65,6 +71,13 @@
         writesWithoutResponse: 0,
         /* The Remote code as 6 digits while the Remote code switch is on, or null. */
         code: kind === 'locked' ? '493817' : null,
+        /* What the X8's screen shows when the page asks for the code: 'none' for no bat
+           screen, 'other' for a bat screen that is not SETTINGS, Phone tab, 'phone' for
+           that tab, or 'auto' for each in turn and then a press of the button. */
+        phoneScreen: ['none', 'other', 'phone'].indexOf(phoneScreen) >= 0 ? phoneScreen : 'auto',
+        /* The number of each request for the code, and how often the code was given. */
+        codeAsks: [],
+        codesGiven: 0,
         /* Packets dropped because the connection was locked. */
         dropped: 0,
         /* False: bat firmware that has the commands but not detections and the waterfall. */
@@ -355,8 +368,8 @@
                 giveCredits();
             }
             const packets = fromPage.push(bytes);
-            /* A locked X8 reads the first packet of a write, and only a status request or
-               an unlock. Whatever else the write holds is dropped. */
+            /* A locked X8 reads the first packet of a write, and only a status request, an
+               unlock or (B315) a request for the code. Whatever else the write holds is dropped. */
             if (locked()) {
                 fake.dropped += packets.length - 1;
                 if (packets.length > 0) setTimeout(function () { if (up) reactLocked(packets[0]); }, 20);
@@ -461,7 +474,8 @@
 
         function reactLocked(bytes) {
             const number = (bytes[4] << 8) | bytes[5];
-            if (bytes[2] !== B.CLASS.SETTING || (number !== B.BAT.STATUS && number !== B.BAT.UNLOCK)) {
+            const read = number === B.BAT.STATUS || number === B.BAT.UNLOCK || (number === B.BAT.CODE_ASK && fake.build >= B.CODE_ASK_BUILD);
+            if (bytes[2] !== B.CLASS.SETTING || !read) {
                 fake.dropped += 1;
                 return;
             }
@@ -480,6 +494,54 @@
             unlocked = true;
             return 1;
         }
+
+        /* The request for the Remote code that the X8 has now: its number, when it last
+           came, how many times it came, when the button appeared, and whether the button
+           has been pressed. The X8 forgets a request that is not repeated for 3 s. */
+        let codeAsk = null;
+        const CODE_ASK_KEPT_MS = 3000;
+        /* The X8 ignores a press in the first half second after its button appears. */
+        const CODE_ASK_PRESS_AFTER_MS = 500;
+        function answerCodeAsk(bytes) {
+            const number = bytes[6];
+            const now = Date.now();
+            fake.codeAsks.push(number);
+            if (fake.code === null) {
+                toPage(from(B.CLASS.SETTING, [0x42, 0x4f, B.CODE_ASK.OFF, number]));
+                return;
+            }
+            if (codeAsk === null || codeAsk.number !== number || now - codeAsk.last > CODE_ASK_KEPT_MS) {
+                codeAsk = { number: number, last: now, count: 0, shownAt: null, pressed: false };
+            }
+            codeAsk.last = now;
+            codeAsk.count += 1;
+            const auto = fake.phoneScreen === 'auto';
+            const screen = !auto ? fake.phoneScreen : codeAsk.count <= 3 ? 'none' : codeAsk.count <= 6 ? 'other' : 'phone';
+            if (screen !== 'phone') {
+                codeAsk.shownAt = null;
+                codeAsk.pressed = false;
+                toPage(from(B.CLASS.SETTING, [0x42, 0x4f, screen === 'none' ? B.CODE_ASK.NO_BAT_SCREEN : B.CODE_ASK.OTHER_SCREEN, number]));
+                return;
+            }
+            if (codeAsk.shownAt === null) codeAsk.shownAt = now;
+            if (auto && codeAsk.count > 9) codeAsk.pressed = true;
+            if (!codeAsk.pressed) {
+                toPage(from(B.CLASS.SETTING, [0x42, 0x4f, B.CODE_ASK.WAITING, number]));
+                return;
+            }
+            /* The code goes once, to the request that follows the press. */
+            codeAsk = null;
+            fake.codesGiven += 1;
+            toPage(from(B.CLASS.SETTING, [0x42, 0x4f, B.CODE_ASK.GIVEN, number].concat(Array.from(fake.code, function (digit) { return digit.charCodeAt(0); }))));
+        }
+        /* A press of the X8's button. True when the X8 took it. */
+        fake.give = function () {
+            const now = Date.now();
+            if (codeAsk === null || codeAsk.shownAt === null || now - codeAsk.last > CODE_ASK_KEPT_MS) return false;
+            if (now - codeAsk.shownAt < CODE_ASK_PRESS_AFTER_MS) return false;
+            codeAsk.pressed = true;
+            return true;
+        };
 
         function setTransport(next) {
             if (next === transport) return;
@@ -554,7 +616,7 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.LIGHT) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.CODE_ASK) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STREAM) {
@@ -588,6 +650,11 @@
                         fake.lightOff = bytes[6] === 0;
                         toPage(from(B.CLASS.SETTING, [0x42, 0x4e, bytes[6]]));
                     }
+                    return;
+                }
+                if (number === B.BAT.CODE_ASK) {
+                    if (fake.build < B.CODE_ASK_BUILD) refuse(bytes, 0xa5);
+                    else answerCodeAsk(bytes);
                     return;
                 }
                 if (number >= B.BAT.SETTINGS) {
@@ -975,7 +1042,8 @@
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
            screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
-           needsAdvertisement, outOfRange, volumeDown, lightOff. */
+           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen. FakeX8.give()
+           presses the button that gives the Remote code. */
         fake.drop = close;
         fake.press = function (number) {
             fake.lightOff = false;

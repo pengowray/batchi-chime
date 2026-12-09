@@ -791,3 +791,240 @@ test('a slider\'s values go on at most one every 200 ms, the first at once and t
     send(5);
     assert.deepEqual(sent.map((one) => one[0]), [1, 4, 5]);
 });
+
+// Getting the Remote code from the X8 (0x424F, bat firmware B315).
+
+const codeReply = (state, number, digits) => Uint8Array.from(
+    [0x44, 0x52, 0x30, 0x20, 0x42, 0x4f, state, number, ...Array.from(digits || '', (digit) => digit.charCodeAt(0))].concat([0, 0, 0, 0, 0, 0]).slice(0, 14));
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('B315: the request for the Remote code has the page\'s number at offset 6, and nothing else', () => {
+    assert.equal(B.BAT.CODE_ASK, 0x424f);
+    assert.equal(hex(B.askForCode(47)), '44 52 30 41 42 4f 2f 00 00 00 00 00 00 00');
+    assert.equal(hex(B.askForCode(10)), '44 52 30 41 42 4f 0a 00 00 00 00 00 00 00');
+    assert.equal(hex(B.askForCode(99)), '44 52 30 41 42 4f 63 00 00 00 00 00 00 00');
+    assert.equal(B.CODE_ASK_EVERY_MS, 1000);
+    assert.equal(B.CODE_ASK_FOR_MS, 60000);
+});
+
+test('B315: the number shown on the X8\'s button is 10 to 99', () => {
+    const seen = new Set();
+    for (let i = 0; i < 5000; i += 1) seen.add(B.codeAskNumber());
+    assert.equal(Math.min(...seen), 10);
+    assert.equal(Math.max(...seen), 99);
+    assert.equal(seen.size, 90);
+});
+
+test('B315: each state of the X8\'s answer is read, with the digits only when the code was given', () => {
+    assert.deepEqual(B.CODE_ASK, { OFF: 0, NO_BAT_SCREEN: 1, OTHER_SCREEN: 2, WAITING: 3, GIVEN: 4 });
+    for (const state of [0, 1, 2, 3]) {
+        assert.deepEqual(B.parse(codeReply(state, 47)), { type: 'bat-code', state, number: 47, code: null });
+    }
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 4f 04 2f 34 39 33 38 31 37')), { type: 'bat-code', state: 4, number: 47, code: '493817' });
+    assert.deepEqual(B.parse(codeReply(4, 12, '000000')), { type: 'bat-code', state: 4, number: 12, code: '000000' });
+    // Digits in any other state are not a code, and neither are bytes that are not digits.
+    assert.equal(B.parse(codeReply(3, 47, '493817')).code, null);
+    assert.equal(B.parse(codeReply(4, 47, '4938')).code, null);
+    assert.equal(B.parse(codeReply(4, 47, '49381x')).code, null);
+    const refused = B.parse(B.askForCode(47).map((b, i) => i === 3 ? 0xa5 : b));
+    assert.deepEqual([refused.type, refused.reason, refused.number], ['refused', 'unknown', B.BAT.CODE_ASK]);
+});
+
+test('B315: the button is offered on build 315 and hidden on build 314', () => {
+    assert.equal(B.CODE_ASK_BUILD, 315);
+    const status = (build) => B.parse(Uint8Array.from([0x44, 0x52, 0x30, 0x20, 0x42, 0x40, build >> 8, build & 0xff, 6, 0, 0, 0, 0, 0]));
+    assert.equal(B.codeAskOffered(status(314)), false);
+    assert.equal(B.codeAskOffered(status(315)), true);
+    assert.equal(B.codeAskOffered(status(316)), true);
+    // No status yet, and firmware that refuses the status request.
+    assert.equal(B.codeAskOffered(null), false);
+    assert.equal(B.codeAskOffered(B.parse(B.batStatus().map((b, i) => i === 3 ? 0xa5 : b))), false);
+});
+
+// An asking with what it sent and what it told its caller.
+function testAsker(options) {
+    const sent = [];
+    const states = [];
+    const ends = [];
+    const asker = B.codeAsker(Object.assign({
+        send: async (written) => { sent.push(hex(written)); },
+        changed: (state) => states.push(state),
+        ended: (outcome, detail) => ends.push([outcome, detail])
+    }, options));
+    return { asker, sent, states, ends };
+}
+
+test('B315: the request is repeated with the same number, each in a send of its own, and the states are passed on once each', async () => {
+    const { asker, sent, states, ends } = testAsker({ number: 47, everyMs: 10, forMs: 5000 });
+    assert.equal(asker.number, 47);
+    assert.equal(asker.state, null);
+    asker.start();
+    assert.deepEqual(sent, [hex(B.askForCode(47))]);
+    await wait(55);
+    assert.ok(sent.length >= 4 && sent.length <= 7, sent.length + ' requests in 55 ms');
+    assert.ok(sent.every((one) => one === hex(B.askForCode(47))));
+    for (const state of [1, 1, 2, 2, 3, 3, 2]) asker.packet(B.parse(codeReply(state, 47)));
+    assert.deepEqual(states, [1, 2, 3, 2]);
+    assert.equal(asker.state, 2);
+    assert.deepEqual(ends, []);
+    // Cancel: nothing more is sent, and a late answer does nothing.
+    asker.stop();
+    const count = sent.length;
+    await wait(40);
+    asker.packet(B.parse(codeReply(4, 47, '493817')));
+    assert.equal(sent.length, count);
+    assert.deepEqual(ends, []);
+});
+
+test('B315: an answer with another number is ignored, also when it has a code', async () => {
+    const { asker, states, ends } = testAsker({ number: 47, everyMs: 10, forMs: 5000 });
+    asker.start();
+    asker.packet(B.parse(codeReply(3, 48)));
+    asker.packet(B.parse(codeReply(4, 48, '111111')));
+    asker.packet(B.parse(codeReply(0, 74)));
+    assert.deepEqual(states, []);
+    assert.deepEqual(ends, []);
+    asker.packet(B.parse(codeReply(4, 47, '493817')));
+    assert.deepEqual(ends, [['given', '493817']]);
+    asker.stop();
+});
+
+test('B315: the asking stops after its time: \'timeout\' when the X8 answered, \'silent\' when it never did', async () => {
+    const answered = testAsker({ number: 20, everyMs: 10, forMs: 60 });
+    answered.asker.start();
+    answered.asker.packet(B.parse(codeReply(3, 20)));
+    const silent = testAsker({ number: 21, everyMs: 10, forMs: 60 });
+    silent.asker.start();
+    await wait(100);
+    assert.deepEqual(answered.ends, [['timeout', undefined]]);
+    assert.deepEqual(silent.ends, [['silent', undefined]]);
+    const count = answered.sent.length + silent.sent.length;
+    await wait(40);
+    assert.equal(answered.sent.length + silent.sent.length, count, 'nothing is sent after the time is up');
+    // A code that comes after the time is not taken.
+    answered.asker.packet(B.parse(codeReply(4, 20, '493817')));
+    assert.equal(answered.ends.length, 1);
+});
+
+test('B315: the asking stops when the X8\'s Remote code switch is off, and when the X8 refuses the request', async () => {
+    const off = testAsker({ number: 30, everyMs: 10, forMs: 5000 });
+    off.asker.start();
+    off.asker.packet(B.parse(codeReply(0, 30)));
+    assert.deepEqual(off.ends, [['off', undefined]]);
+    const refused = testAsker({ number: 31, everyMs: 10, forMs: 5000 });
+    refused.asker.start();
+    refused.asker.packet(B.parse(B.askForCode(31).map((b, i) => i === 3 ? 0xa5 : b)));
+    assert.deepEqual(refused.ends, [['refused', 'unknown']]);
+    const count = off.sent.length + refused.sent.length;
+    await wait(40);
+    assert.equal(off.sent.length + refused.sent.length, count);
+});
+
+// The fake X8 of x8_bt_fake.js, locked with the code 493817, in place of a browser's
+// Bluetooth. `search` is the page's query, which sets the fake up (x8_bt_fake.js lists it).
+async function withFakeX8(search, run) {
+    const names = ['window', 'location', 'localStorage', 'navigator', 'FakeX8'];
+    const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+    const kept = new Map();
+    const set = (name, value) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    set('window', globalThis);
+    set('location', { search });
+    set('localStorage', { getItem: (key) => kept.has(key) ? kept.get(key) : null, setItem: (key, value) => kept.set(key, String(value)) });
+    set('navigator', {});
+    const fakePath = new URL('../x8_bt_fake.js', import.meta.url);
+    vm.runInThisContext(readFileSync(fakePath, 'utf8'), { filename: fakePath.pathname });
+    const packets = [];
+    let asker = null;
+    const link = await B.connect({
+        packet: (parsed) => { packets.push(parsed); if (asker) asker.packet(parsed); },
+        disconnected: () => {}
+    }, { credits: true, deviceId: null });
+    try {
+        await run({ fake: globalThis.FakeX8, link, packets, setAsker: (next) => { asker = next; } });
+    } finally {
+        if (asker) asker.stop();
+        link.disconnect();
+        names.forEach((name, i) => { if (before[i]) Object.defineProperty(globalThis, name, before[i]); else delete globalThis[name]; });
+    }
+}
+const until = async (condition, ms) => {
+    const end = Date.now() + ms;
+    while (!condition() && Date.now() < end) await wait(10);
+    return condition();
+};
+
+test('B315, with the fake X8: the given code is stored on the selected X8, and one unlock made from it opens the connection', async () => {
+    const devicesPath = new URL('../x8_devices.js', import.meta.url);
+    vm.runInThisContext(readFileSync(devicesPath, 'utf8'), { filename: devicesPath.pathname });
+    await withFakeX8('?fake-x8=locked&fake-x8-phone-screen=phone', async ({ fake, link, packets, setAsker }) => {
+        const devices = globalThis.X8Devices.open(null);
+        devices.add({ name: 'Field X8' });
+        const last = (type) => packets.filter((parsed) => parsed.type === type).pop();
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.equal(last('bat-status').locked, true);
+        assert.equal(B.codeAskOffered(last('bat-status')), true);
+
+        const states = [];
+        const ends = [];
+        const asker = B.codeAsker({ send: link.send, changed: (state) => states.push(state), ended: (...end) => ends.push(end), number: 47, everyMs: 50, forMs: 5000 });
+        setAsker(asker);
+        asker.start();
+        assert.ok(await until(() => states.length > 0, 1000));
+        assert.deepEqual(states, [3]);
+        // The X8 ignores a press in the first half second after its button appears.
+        assert.equal(fake.give(), false);
+        await wait(550);
+        assert.equal(fake.give(), true);
+        assert.ok(await until(() => ends.length > 0, 1000));
+        assert.deepEqual(ends, [['given', '493817']]);
+        assert.equal(fake.codesGiven, 1);
+        assert.ok(fake.codeAsks.every((number) => number === 47));
+        assert.equal(fake.dropped, 0, 'every request was the first packet of its write');
+
+        // What the page does with the code: the same store and the same unlock as a typed one.
+        devices.setCode(devices.selected().id, ends[0][1]);
+        assert.equal(globalThis.X8Remote.codeDigits(devices.selected().code), '493817');
+        const now = Math.round(Date.now() / 1000);
+        const writes = fake.fifoWrites.length;
+        await link.send(B.batUnlock(globalThis.X8Remote.codeDigits(devices.selected().code), now, 600));
+        assert.ok(await until(() => last('bat-unlock'), 1000));
+        assert.equal(last('bat-unlock').result, B.UNLOCK.UNLOCKED);
+        assert.equal(fake.fifoWrites.length, writes + 1);
+        packets.length = 0;
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.equal(last('bat-status').locked, false);
+        // The asking stopped at the code: no request followed it.
+        const asks = fake.codeAsks.length;
+        await wait(120);
+        assert.equal(fake.codeAsks.length, asks);
+    });
+});
+
+test('B315, with the fake X8: the three screens in turn, then the code; build 314 does not read the request while locked', async () => {
+    await withFakeX8('?fake-x8=locked', async ({ fake, link, setAsker }) => {
+        const states = [];
+        const ends = [];
+        const asker = B.codeAsker({ send: link.send, changed: (state) => states.push(state), ended: (...end) => ends.push(end), number: 63, everyMs: 20, forMs: 5000 });
+        setAsker(asker);
+        asker.start();
+        assert.ok(await until(() => ends.length > 0, 3000));
+        assert.deepEqual(states, [1, 2, 3]);
+        assert.deepEqual(ends, [['given', '493817']]);
+        assert.equal(fake.codeAsks.length, 10);
+    });
+    await withFakeX8('?fake-x8=locked&fake-x8-build=314', async ({ fake, link, packets, setAsker }) => {
+        const ends = [];
+        const asker = B.codeAsker({ send: link.send, changed: () => {}, ended: (...end) => ends.push(end), number: 63, everyMs: 20, forMs: 150 });
+        setAsker(asker);
+        asker.start();
+        assert.ok(await until(() => ends.length > 0, 1000));
+        assert.deepEqual(ends, [['silent', undefined]]);
+        assert.ok(fake.dropped > 0);
+        packets.length = 0;
+        await link.send(B.batStatus());
+        assert.ok(await until(() => packets.some((parsed) => parsed.type === 'bat-status'), 1000));
+        assert.equal(B.codeAskOffered(packets.find((parsed) => parsed.type === 'bat-status')), false);
+    });
+});

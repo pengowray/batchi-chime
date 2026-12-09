@@ -330,6 +330,21 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 #bt-lock .note { margin: 0 0 12px; font-weight: 600; }
 #bt-lock .note.error { color: var(--rec); }
 #bt-lock .note.quiet { color: var(--muted); font-weight: 400; }
+/* Get the code from the X8 is the filled button: it needs no typing. Enter remote code is
+   outlined beside it, at the same height. */
+.lock-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.lock-buttons .link-button { padding: 8px 12px; }
+.lock-buttons .plain { min-height: 48px; margin: 0; }
+.lock-buttons[hidden] { display: none; }
+/* While the page asks the X8 for its code: the number to compare with the X8's button, as
+   large as the page's clock, and one line of what to do on the X8. The line keeps room for
+   two lines of text, so Cancel stays in place when the line changes. */
+.ask-number { margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.ask-number .label { display: block; color: var(--muted); font-size: 13px; }
+.ask-number strong { display: block; font-size: clamp(36px, 11vw, 44px); line-height: 1.05; font-weight: 600; }
+.ask-step { min-height: calc(2 * 1.45em); margin: 0 0 8px; }
+.code-ask .plain { margin: 0 0 12px; }
+#bt-code-ask-note { margin: 0 0 12px; }
 
 /* The X8 settings on the X8 Bluetooth tab: a closed group for each of the X8's menus. A
    control shows the X8's own value. While a change is asked for and not yet answered, the

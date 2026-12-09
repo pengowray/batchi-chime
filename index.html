@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=31">
+<link rel="stylesheet" href="setup.css?v=32">
 </head>
 <body>
 <main>
@@ -102,7 +102,7 @@
       <summary>Setup and problems</summary>
       <ul class="help">
         <li>On the X8: open SETTINGS, Phone tab, and turn on Phone remote. Open BAT DETECTOR.</li>
-        <li>Remote code: needed only while the X8&rsquo;s Remote code switch is on. Press Edit, or Add an X8, to enter the code from the X8&rsquo;s Phone tab.</li>
+        <li>Remote code: needed only while the X8&rsquo;s Remote code switch is on. Press Edit, or Add an X8, to enter the code from the X8&rsquo;s Phone tab. Or press Get the code from the X8 on the X8 Bluetooth tab (bat firmware B315 or later); the code is then saved for this tab too.</li>
         <li>Hold this device 10 to 20&nbsp;cm from the X8&rsquo;s microphones, with the volume up.</li>
         <li>One low note from the X8: the command failed. The X8&rsquo;s screen shows the reason.</li>
         <li>REC PAUSE is on and the X8 is stopped: press REC once first.</li>
@@ -136,7 +136,16 @@
       <p class="code-banner" id="bt-code-banner" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="bt-code-banner-text"></span></p>
       <div id="bt-lock" hidden>
         <p class="note" id="bt-lock-note" role="status"></p>
-        <button class="plain" id="bt-enter-code" type="button">Enter remote code</button>
+        <div class="code-ask" id="bt-code-ask" hidden>
+          <p class="ask-number"><span class="label">Number to match on the X8</span><strong id="bt-code-ask-number"></strong></p>
+          <p class="ask-step" id="bt-code-ask-step" role="status"></p>
+          <button class="plain" id="bt-code-ask-cancel" type="button">Cancel</button>
+        </div>
+        <div class="lock-buttons" id="bt-lock-buttons">
+          <button class="link-button primary" id="bt-code-ask-start" type="button" hidden>Get the code from the X8</button>
+          <button class="plain" id="bt-enter-code" type="button">Enter remote code</button>
+        </div>
+        <p class="status one error" id="bt-code-ask-note" role="status" hidden></p>
       </div>
 
       <div id="bt-live" hidden>
@@ -223,7 +232,8 @@
           <li>X8 volume: shown on an X8 with bat firmware B315 or later. It turns down everything the X8 plays (headphones, speaker and line out) by up to 40&nbsp;dB, after the X8&rsquo;s own volume control. The X8 keeps it over power-off.</li>
           <li>PLAY: plays the current file on TASCAM&rsquo;s firmware, and on bat firmware B301 or later. On B298 to B300, PLAY in BAT DETECTOR switches between BAT DETECTOR and MANUAL.</li>
           <li>Sliders: double-click a slider to set LEVEL to 0&nbsp;dB, PAN to the centre, or a metronome setting to its default. On a phone, double-tap the slider or tap the number beside it.</li>
-          <li>Remote code: needed while the X8&rsquo;s Remote code switch is on. Press Edit to enter it. The page sends it once, when it connects. Before B298 the X8 calls it Phone code.</li>
+          <li>Remote code: needed while the X8&rsquo;s Remote code switch is on. Press Edit to type it, or connect and press Get the code from the X8 (bat firmware B315 or later). The page sends it once, when it connects. Before B298 the X8 calls it Phone code.</li>
+          <li>Get the code from the X8: needs bat firmware B315 or later. This device shows a two-digit number. On the X8, open BAT DETECTOR, SETTINGS, Phone tab, and press the button that shows the same number, &ldquo;Give code to phone showing&rdquo;. After the press, the X8 sends its Remote code over Bluetooth without encryption.</li>
         </ul>
       </details>
     </div>
@@ -343,13 +353,13 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=3"></script>
-<script src="x8_bt.js?v=27"></script>
+<script src="x8_bt.js?v=28"></script>
 <script src="x8_bt_settings.js?v=95"></script>
 <script src="x8_bt_files.js?v=4"></script>
 <script src="x8_bt_bats.js?v=2"></script>
 <script src="x8_bt_bat_settings.js?v=4"></script>
 <script src="x8_bt_screen.js?v=4"></script>
-<script src="x8_bt_tab.js?v=27"></script>
+<script src="x8_bt_tab.js?v=28"></script>
 <script src="setup.js?v=21"></script>
 </body>
 </html>

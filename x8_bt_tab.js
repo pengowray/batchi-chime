@@ -51,6 +51,21 @@
         /* The X8 answered twice that the unlock's time was not later than the last one's.
            Why is not known here. */
         lockTime: 'Remote code not accepted. Connect again.',
+        /* Getting the code from the X8 (bat firmware B315): the line above the number while
+           the page asks, what to do on the X8 for each of B.CODE_ASK's states 1 to 3 (state
+           3 quotes the X8's own button), and why an asking stopped. */
+        codeAsking: 'Asking the X8 for its Remote code',
+        codeAskWaiting: 'Waiting for the X8 to answer\u2026',
+        codeAskStep: function (state, number) {
+            return {
+                1: 'On the X8: open BAT DETECTOR, then SETTINGS, then the Phone tab.',
+                2: 'On the X8: open SETTINGS, then the Phone tab.',
+                3: 'On the X8: press \u201cGive code to phone showing\u00a0' + number + '\u201d.'
+            }[state] || TEXT.codeAskWaiting;
+        },
+        codeAskTimeout: 'The button on the X8 was not pressed within 60 seconds.',
+        codeAskSilent: 'No answer from the X8 for 60 seconds. Disconnect, then connect again.',
+        codeAskName: 'Get the code from the X8',
         /* The tab's name for each of B.BUTTON that it has a button for. */
         buttonName: function (key) { return { HOME: 'STOP', PREVIOUS_MARK: 'PREV mark', NEXT_MARK: 'NEXT mark' }[key] || key; },
         batDetector: 'BAT DETECTOR',
@@ -196,6 +211,10 @@
            with a later time than the one before. */
         let triedCode = null;
         let lastUnlockTime = 0;
+        /* The asking for the code that is under way (B.codeAsker), or null; and why the
+           last one stopped by itself, for the line under the buttons. */
+        let asker = null;
+        let askNote = '';
         let busy = false;
         let statusTimer = null;
         const waits = [];
@@ -436,17 +455,31 @@
             element('bt-live').hidden = !open;
             element('bt-lock').hidden = !connected || open;
             const lockNote = element('bt-lock-note');
-            lockNote.textContent = lock === 'checking' ? TEXT.lockChecking : lock === 'sending' ? TEXT.lockSending : lock === 'needs-code' ? TEXT.lockNeedsCode
+            const lockedOut = connected && (lock === 'needs-code' || lock === 'wrong');
+            const asking = lockedOut && asker !== null;
+            lockNote.textContent = asking ? TEXT.codeAsking : lock === 'checking' ? TEXT.lockChecking : lock === 'sending' ? TEXT.lockSending : lock === 'needs-code' ? TEXT.lockNeedsCode
                 : lock === 'wrong' ? TEXT.lockWrong : lock === 'time' ? TEXT.lockTime : lock === 'silent' ? TEXT.lockSilent : '';
-            lockNote.classList.toggle('error', lock === 'wrong' || lock === 'silent' || lock === 'time');
+            lockNote.classList.toggle('error', !asking && (lock === 'wrong' || lock === 'silent' || lock === 'time'));
             lockNote.classList.toggle('quiet', lock === 'checking' || lock === 'sending');
             /* The Remote code is typed in the X8's editor, which opens by itself when the X8
                asks for a code. This button opens it again after Done. */
-            element('bt-enter-code').hidden = (lock !== 'needs-code' && lock !== 'wrong') || shared.editor.isOpen();
+            element('bt-enter-code').hidden = !lockedOut || asking || shared.editor.isOpen();
+            /* The X8 gives its code after a press on its own screen, from B315. While the
+               page asks, the number that the X8's button must show takes the buttons' place. */
+            element('bt-code-ask-start').hidden = !lockedOut || asking || !B.codeAskOffered(batStatus);
+            element('bt-code-ask').hidden = !asking;
+            element('bt-lock-buttons').hidden = element('bt-enter-code').hidden && element('bt-code-ask-start').hidden;
+            if (asking) {
+                setText('bt-code-ask-number', String(asker.number));
+                setText('bt-code-ask-step', TEXT.codeAskStep(asker.state, asker.number));
+            }
+            const askLine = element('bt-code-ask-note');
+            askLine.hidden = !lockedOut || asking || askNote === '';
+            setText('bt-code-ask-note', askNote);
             /* The field's own label and state follow: not optional, and a refused code is
                marked wrong, not in use. */
             const codeRow = element('x8-code-row');
-            const needed = connected && (lock === 'needs-code' || lock === 'wrong');
+            const needed = lockedOut;
             const refused = needed && lock === 'wrong' && triedCode !== null ? triedCode : '';
             if (codeRow.dataset.needed !== String(needed) || (codeRow.dataset.refused || '') !== refused) {
                 codeRow.dataset.needed = String(needed);
@@ -592,6 +625,8 @@
                 showBattery(parsed.level);
             } else if (parsed.type === 'popup') {
                 showPopup(parsed.command, parsed.text);
+            } else if (asker !== null && (parsed.type === 'bat-code' || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number === B.BAT.CODE_ASK))) {
+                asker.packet(parsed);
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
                 batStatus = parsed;
@@ -616,6 +651,8 @@
             batStatus = null;
             lock = 'checking';
             triedCode = null;
+            stopAsking();
+            askNote = '';
             streamBits = 0;
             streamRefused = false;
             volumeDown = null;
@@ -667,6 +704,56 @@
             start(mine);
         }
 
+        function stopAsking() {
+            if (asker !== null) asker.stop();
+            asker = null;
+        }
+
+        /* Asks the X8 for its code, each request in a write of its own, until the owner
+           presses the button on the X8's Phone tab or a minute has passed. */
+        function startAsking() {
+            if (asker !== null || linkState !== 'connected' || (lock !== 'needs-code' && lock !== 'wrong')) return;
+            const mine = session;
+            askNote = '';
+            asker = B.codeAsker({
+                send: send,
+                changed: function () { if (mine === session) show(); },
+                ended: function (outcome, detail) {
+                    if (mine !== session) return;
+                    asker = null;
+                    if (outcome === 'given') takeGivenCode(mine, detail);
+                    else if (outcome === 'off') recheck(mine);
+                    else {
+                        askNote = outcome === 'timeout' ? TEXT.codeAskTimeout : outcome === 'silent' ? TEXT.codeAskSilent : TEXT.refused(TEXT.codeAskName, detail);
+                        show();
+                    }
+                }
+            });
+            asker.start();
+            show();
+        }
+
+        /* The code the X8 gave is kept where a typed or scanned one is, on the selected X8,
+           and sent as a typed one would be. The list's change is not left to send it: that
+           skips a code the X8 has refused on this connection. */
+        function takeGivenCode(mine, code) {
+            if (!devices.selected()) devices.add();
+            remembering = true;
+            devices.setCode(devices.selected().id, code);
+            remembering = false;
+            unlock(mine);
+        }
+
+        /* The X8 said its Remote code switch is off: the status says whether the connection
+           is still locked. */
+        async function recheck(mine) {
+            show();
+            const reply = await askBatStatus();
+            if (mine !== session || (lock !== 'needs-code' && lock !== 'wrong')) return;
+            if (reply !== null && reply.type === 'bat-status' && !reply.locked) start(mine);
+            else show();
+        }
+
         /* Opens the X8's editor at its Remote code. The keyboard of a phone would cover the
            page, so only a computer gets the cursor in the field. */
         function askForCode() {
@@ -682,9 +769,14 @@
         /* Sends the selected X8's code, in a write of its own. */
         async function unlock(mine) {
             const code = selectedCode();
+            stopAsking();
+            askNote = '';
             if (code === null) {
                 lock = 'needs-code';
-                askForCode();
+                /* An X8 that can give its code is asked with a button, so the editor stays
+                   closed until Enter remote code is pressed. */
+                if (B.codeAskOffered(batStatus)) show();
+                else askForCode();
                 return;
             }
             lock = 'sending';
@@ -717,6 +809,7 @@
         /* The X8 has let the connection in, or has no lock. */
         function start(mine) {
             lock = 'open';
+            stopAsking();
             /* The code was accepted, so its digits leave the screen. */
             if (editorForCode) shared.editor.set(false);
             show();
@@ -920,6 +1013,11 @@
         /* Start-up */
 
         element('bt-enter-code').addEventListener('click', askForCode);
+        element('bt-code-ask-start').addEventListener('click', startAsking);
+        element('bt-code-ask-cancel').addEventListener('click', function () {
+            stopAsking();
+            show();
+        });
         shared.editor.onChange(function () {
             if (!shared.editor.isOpen()) editorForCode = false;
             show();

@@ -47,7 +47,7 @@
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
     const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246,
-        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c, VOLUME: 0x424d, LIGHT: 0x424e };
+        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c, VOLUME: 0x424d, LIGHT: 0x424e, CODE_ASK: 0x424f };
     /* The first build that answers BAT.SCREEN. From this build PLAY over Bluetooth plays or
        pauses the current file in MANUAL; in earlier builds it swaps between BAT DETECTOR's
        screen and MANUAL's, as the X8's own PLAY button does. */
@@ -64,6 +64,17 @@
     /* The first build that answers BAT.VOLUME and BAT.LIGHT, says in its status that the
        backlight is off, and has the Mono switch. Not used with a real X8 yet. */
     const PHONE_VOLUME_BUILD = 315;
+    /* The first build that answers BAT.CODE_ASK. Not used with a real X8 yet. */
+    const CODE_ASK_BUILD = 315;
+    /* The X8's answers to BAT.CODE_ASK. OFF: the X8's Remote code switch is off, so it has no
+       code to give. NO_BAT_SCREEN: no bat screen is open. OTHER_SCREEN: a bat screen is open,
+       and it is not SETTINGS, Phone tab. WAITING: the Phone tab shows the button with the
+       request's number. GIVEN: the button was pressed, and the code is in this answer. */
+    const CODE_ASK = { OFF: 0, NO_BAT_SCREEN: 1, OTHER_SCREEN: 2, WAITING: 3, GIVEN: 4 };
+    /* The page asks again this often with the same number (the X8 forgets a request that
+       is not repeated for 3 s), and stops asking after this long. */
+    const CODE_ASK_EVERY_MS = 1000;
+    const CODE_ASK_FOR_MS = 60000;
     /* The most dB that BAT.VOLUME turns the X8's output down. */
     const VOLUME_DOWN_MAX = 40;
     const UART_FIX_COUNT = 0x818300cc;
@@ -506,8 +517,8 @@
     }
 
     /* With the X8's Remote code switch on, the X8 drops every packet of a connection until
-       this one has been accepted. While it is locked the X8 reads only a status request or
-       an unlock, and only as the first packet of a write. `digits` is the Remote code's 6
+       this one has been accepted. While it is locked the X8 reads only a status request, an
+       unlock or (from B315) a request for the code, and only as the first packet of a write. `digits` is the Remote code's 6
        digits. The check is the one a coded command of the phone remote by sound has
        (X8Remote.codedId in x8_remote.js), made as for command 0xB with argument 7 over
        `unixTime` and `utcOffsetMinutes`. */
@@ -516,6 +527,96 @@
         return packet(CLASS.SETTING, KIND.SET, u16(BAT.UNLOCK).concat(
             [(unixTime >>> 24) & 0xff, (unixTime >>> 16) & 0xff, (unixTime >>> 8) & 0xff, unixTime & 0xff],
             u16(utcOffsetMinutes & 0xffff), [id[6], id[7]]));
+    }
+
+    /* Asks the X8 to give its Remote code to this page, in a write of its own: a locked X8
+       reads it. `number` is 10 to 99 (codeAskNumber), the same in every request of one
+       asking. The X8 shows it on a button on SETTINGS, Phone tab, and gives the code once,
+       in its answer to the request that follows a press of that button. The code crosses
+       Bluetooth unencrypted. */
+    function askForCode(number) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.CODE_ASK).concat([number]));
+    }
+
+    /* A number from 10 to 99, each as likely as any other. */
+    function codeAskNumber() {
+        const byte = new Uint8Array(1);
+        do {
+            root.crypto.getRandomValues(byte);
+        } while (byte[0] >= 180);
+        return 10 + byte[0] % 90;
+    }
+
+    /* Whether an X8 with this 'bat-status' answers BAT.CODE_ASK. */
+    function codeAskOffered(status) {
+        return Boolean(status) && status.type === 'bat-status' && status.build >= CODE_ASK_BUILD;
+    }
+
+    /* One asking for the Remote code. `options.send(bytes)` writes one packet and gives a
+       promise. `options.changed(state)` is called when the X8 answers with another of
+       CODE_ASK's states 1 to 3. `options.ended(outcome, detail)` is called once, when the
+       asking stops by itself:
+         'given'    the X8 gave its code: `detail` is the 6 digits
+         'off'      the X8's Remote code switch is off
+         'refused'  the X8 refused the request: `detail` is the reason
+         'timeout'  the X8 answered, and nobody pressed its button in `forMs`
+         'silent'   the X8 never answered in `forMs`
+       The caller passes every packet from the X8 to packet(), and calls stop() to end the
+       asking itself (Cancel, a disconnect), after which nothing more is sent or called. An
+       answer with another request's number is ignored. `number`, `everyMs` and `forMs` are
+       for tests. */
+    function codeAsker(options) {
+        const number = options.number === undefined ? codeAskNumber() : options.number;
+        const everyMs = options.everyMs === undefined ? CODE_ASK_EVERY_MS : options.everyMs;
+        const forMs = options.forMs === undefined ? CODE_ASK_FOR_MS : options.forMs;
+        let timer = null;
+        let limit = null;
+        let running = false;
+        let answered = false;
+        const asker = { number: number, state: null };
+
+        function ask() {
+            Promise.resolve(options.send(askForCode(number))).catch(function () {});
+        }
+
+        function stop() {
+            running = false;
+            clearInterval(timer);
+            clearTimeout(limit);
+        }
+
+        function end(outcome, detail) {
+            stop();
+            options.ended(outcome, detail);
+        }
+
+        asker.start = function () {
+            if (running) return;
+            running = true;
+            timer = setInterval(ask, everyMs);
+            limit = setTimeout(function () { end(answered ? 'timeout' : 'silent'); }, forMs);
+            ask();
+        };
+        asker.stop = stop;
+        asker.packet = function (parsed) {
+            if (!running) return;
+            if (parsed.type === 'refused' && parsed.classByte === CLASS.SETTING && parsed.number === BAT.CODE_ASK) {
+                if (parsed.request[6] === number) end('refused', parsed.reason);
+                return;
+            }
+            if (parsed.type !== 'bat-code' || parsed.number !== number) return;
+            answered = true;
+            if (parsed.state === CODE_ASK.OFF) {
+                end('off');
+            } else if (parsed.state === CODE_ASK.GIVEN) {
+                /* Without six digits there is no code in the answer: the asking goes on. */
+                if (parsed.code !== null) end('given', parsed.code);
+            } else if (parsed.state !== asker.state) {
+                asker.state = parsed.state;
+                options.changed(parsed.state);
+            }
+        };
+        return asker;
     }
 
     /* Asks for every bat setting. The X8 answers with a 'bat-settings' packet and then a
@@ -738,6 +839,12 @@
             /* How many dB the X8's output is turned down. */
             if (number === BAT.VOLUME) return { type: 'bat-volume', down: bytes[6] };
             if (number === BAT.LIGHT) return { type: 'bat-light', on: bytes[6] === 1 };
+            if (number === BAT.CODE_ASK) {
+                /* One of CODE_ASK, the request's number, and the Remote code's 6 digits when
+                   the state is GIVEN and all six bytes are digits. */
+                const digits = ascii(bytes.slice(8, 14));
+                return { type: 'bat-code', state: bytes[6], number: bytes[7], code: bytes[6] === CODE_ASK.GIVEN && /^\d{6}$/.test(digits) ? digits : null };
+            }
             if (number === BAT.CPU_TEST) {
                 return {
                     type: 'cpu-test', running: (bytes[6] & 1) !== 0, detectorOpen: (bytes[6] & 2) !== 0,
@@ -1192,6 +1299,8 @@
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
+        CODE_ASK_BUILD: CODE_ASK_BUILD, CODE_ASK: CODE_ASK, CODE_ASK_EVERY_MS: CODE_ASK_EVERY_MS, CODE_ASK_FOR_MS: CODE_ASK_FOR_MS,
+        askForCode: askForCode, codeAskNumber: codeAskNumber, codeAskOffered: codeAskOffered, codeAsker: codeAsker,
         PHONE_VOLUME_BUILD: PHONE_VOLUME_BUILD, VOLUME_DOWN_MAX: VOLUME_DOWN_MAX, batVolume: batVolume, setBatVolume: setBatVolume, setBacklight: setBacklight, latestEvery: latestEvery,
         UART_FIX_COUNT: UART_FIX_COUNT, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
         CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,
