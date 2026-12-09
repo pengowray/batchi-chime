@@ -135,8 +135,10 @@
             if (changed) changed();
         }
 
-        /* The padlock for a control of a track that is stereo linked: the X8 then changes
-           the pair together. It takes no room while the track is not linked. */
+        /* The padlock for a control of a track whose reply from the X8 has the stereo link
+           bit. The X8 copies a linked track's LOW CUT to the other track of the pair; what it
+           does with LEVEL and PAN has not been read. The padlock takes no room while the
+           track is not linked. */
         function lockFor(setting, index, control) {
             const id = idOf(setting, index);
             const box = make('span', 'linked-control');

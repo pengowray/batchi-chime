@@ -64,6 +64,9 @@
     /* The first build that answers BAT.VOLUME and BAT.LIGHT, says in its status that the
        backlight is off, and has the Mono switch. Not used with a real X8 yet. */
     const PHONE_VOLUME_BUILD = 315;
+    /* From this build, BAT.VOLUME also takes VOLUME_MUTED, and the X8 reports it back. Not
+       used with a real X8 yet. */
+    const MUTE_BUILD = 316;
     /* The first build that answers BAT.CODE_ASK. Not used with a real X8 yet. */
     const CODE_ASK_BUILD = 315;
     /* The X8's answers to BAT.CODE_ASK. OFF: the X8's Remote code switch is off, so it has no
@@ -77,9 +80,7 @@
     const CODE_ASK_FOR_MS = 60000;
     /* The most dB that BAT.VOLUME turns the X8's output down. */
     const VOLUME_DOWN_MAX = 40;
-    /* From this build, BAT.VOLUME also takes VOLUME_MUTED, one more than VOLUME_DOWN_MAX, for
-       no sound at all, and the X8 reports it back. Not used with a real X8 yet. */
-    const MUTE_BUILD = 316;
+    /* The value of BAT.VOLUME for no sound at all, from MUTE_BUILD: one more than VOLUME_DOWN_MAX. */
     const VOLUME_MUTED = 41;
     const UART_FIX_COUNT = 0x818300cc;
     /* BAT DETECTOR's settings, by the numbers of BAT.SETTINGS. Those below 32 are switches. */
