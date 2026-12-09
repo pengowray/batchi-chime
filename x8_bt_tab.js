@@ -407,6 +407,7 @@
             fold.hidden = !missing;
             setText('bt-bat-missing-title', bat === 'silent' ? TEXT.batSilent : TEXT.batAbsent);
             setText('bt-build', present ? TEXT.build(batStatus.build) : '');
+            files.setDelete(!(present && batStatus.build >= B.DELETE_CODE_BUILD && !batStatus.codeNeeded));
             showApp();
             screen.show(open && present ? batStatus : null, batSettings.testing());
             /* BAT DETECTOR or MANUAL: the one open on the X8 is marked. */

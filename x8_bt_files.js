@@ -23,6 +23,7 @@
         remove: 'Delete',
         cancel: 'Cancel',
         empty: 'No files in this folder.',
+        noDelete: 'To delete files from here, turn on Remote code on the X8 (SETTINGS, Phone tab).',
         /* The X8's own names for the app that made a file. */
         apps: { 1: 'ASMR', 2: 'MANUAL', 3: 'MUSIC', 4: 'VOICE', 5: 'FIELD', 6: 'PODCAST', 9: 'POCKET STUDIO' },
         inFolder: function (name) { return 'Folder: ' + name; },
@@ -56,6 +57,9 @@
         let folders = [];
         /* The number of the file whose deletion is being asked about, or null. */
         let asking = null;
+        /* False on bat firmware that deletes a file only for a phone that gave the Remote code,
+           while the code is off: the X8 would drop the delete. */
+        let canDelete = true;
         let waitTimer = null;
 
         const group = make('details', 'menu');
@@ -70,7 +74,9 @@
         const note = make('p', 'setting-note');
         note.setAttribute('role', 'status');
         const list = make('ul', 'file-list');
-        group.append(bar, place, note, list);
+        const noDelete = make('p', 'hint', TEXT.noDelete);
+        noDelete.hidden = true;
+        group.append(bar, place, noDelete, note, list);
         container.append(group);
 
         function say(text) {
@@ -133,7 +139,7 @@
                 row.append(open);
                 if (!entry.folder && entry.protect) {
                     row.append(make('span', 'file-protect', TEXT.protect));
-                } else if (!entry.folder) {
+                } else if (!entry.folder && canDelete) {
                     const remove = make('button', 'plain', TEXT.remove);
                     remove.type = 'button';
                     remove.addEventListener('click', function () {
@@ -143,7 +149,7 @@
                     row.append(remove);
                 }
                 list.append(row);
-                if (asking === entry.number && !entry.folder) {
+                if (asking === entry.number && !entry.folder && canDelete) {
                     /* The question names the file, under its row, and Delete here is the
                        press that deletes. */
                     const question = make('li', 'file-confirm');
@@ -203,7 +209,14 @@
         group.addEventListener('toggle', function () { if (group.open) load(); });
 
         reset();
-        return { packet: packet, reset: reset };
+        function setDelete(allowed) {
+            if (canDelete === allowed) return;
+            canDelete = allowed;
+            noDelete.hidden = allowed;
+            draw();
+        }
+
+        return { packet: packet, reset: reset, setDelete: setDelete };
     }
 
     window.X8BluetoothFiles = { setUp: setUp };
