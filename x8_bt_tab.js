@@ -50,7 +50,7 @@
         lockChecking: 'Checking whether the X8 needs its code\u2026',
         lockSending: 'Sending the Remote code\u2026',
         lockNeedsCode: 'This X8 needs its Remote code.',
-        lockWrong: 'Remote code wrong. The right code is on the X8\u2019s SETTINGS, Phone tab.',
+        lockWrong: 'Remote code wrong. The right code is on the X8: BAT DETECTOR, SETTINGS, Phone tab.',
         lockSilent: 'No answer from the X8 to the Remote code. Disconnect, then connect again.',
         /* The X8 answered twice that the unlock's time was not later than the last one's.
            Why is not known here. */
