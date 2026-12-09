@@ -135,16 +135,16 @@
             if (changed) changed();
         }
 
-        /* The padlock for a control of a track whose reply from the X8 has the stereo link
+        /* The link icon (two chain links: a padlock was read as "cannot change") for a control of a track whose reply from the X8 has the stereo link
            bit. The X8 copies a linked track's LOW CUT to the other track of the pair; what it
-           does with LEVEL and PAN has not been read. The padlock takes no room while the
+           does with LEVEL and PAN has not been read. The icon takes no room while the
            track is not linked. */
         function lockFor(setting, index, control) {
             const id = idOf(setting, index);
             const box = make('span', 'linked-control');
             const lock = make('span', 'link-lock');
             lock.setAttribute('role', 'img');
-            lock.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+            lock.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
             const first = (index & ~1) + (setting.first || 1);
             const text = TEXT.linked(setting.per === 'track' ? TEXT.tracks : TEXT.inputs, first, first + 1);
             lock.setAttribute('aria-label', text);

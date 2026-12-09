@@ -402,7 +402,7 @@ h3.with-value span { color: var(--muted); font-size: 13px; font-weight: 400; fon
 .setting-table { display: grid; grid-template-columns: auto repeat(var(--columns), 1fr); gap: 6px 8px; align-items: center; margin: 0 0 16px; }
 .setting-head { color: var(--muted); font-size: 13px; }
 .setting-row { white-space: nowrap; }
-/* A control of a track that is stereo linked has a padlock in front of it. */
+/* A control of a track that is stereo linked has a link icon in front of it. */
 .linked-control { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .linked-control > :not(.link-lock) { flex: 1; min-width: 0; }
 .link-lock { display: flex; flex: none; color: var(--muted); }
