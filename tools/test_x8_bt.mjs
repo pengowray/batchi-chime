@@ -157,7 +157,7 @@ test('a UTC offset west of Greenwich is a negative 16-bit number', () => {
 
 test('bat replies are read, and a refused status request names its message number', () => {
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 40 01 2a 01 03 0c 07 03 00')),
-        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
+        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, backlightOff: false, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 01 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: true });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 00 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: false });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 42 a0 02 bf ed b0 1f 45 03')), { type: 'bat-location' });
@@ -702,7 +702,7 @@ test('the bat settings: a request, a change, and the two packets that answer', (
 test('every bat setting has its own number, as docs/BLUETOOTH.md lists them', () => {
     const numbers = Object.values(B.BAT_SETTING);
     assert.equal(new Set(numbers).size, numbers.length);
-    assert.deepEqual(numbers.slice().sort((a, b) => a - b), [...Array(19).keys(), 32, 33, 34, 35, 36, 37, 38]);
+    assert.deepEqual(numbers.slice().sort((a, b) => a - b), [...Array(20).keys(), 32, 33, 34, 35, 36, 37, 38]);
 });
 
 test('the CPU test: start, stop, its state, and reading its log', () => {
@@ -732,4 +732,62 @@ test('touches and pictures of the screen', () => {
     assert.equal(parsed.more, true);
     const runs = [[3, 0xf800], [40, 0x001f], [32, 0xf800], [1, 0x07e0]].flatMap(([run, colour]) => Array(run).fill(colour));
     assert.deepEqual(Array.from(parsed.pixels), runs);
+});
+
+test('B315: the headphone volume is asked for, set and read, in dB turned down', () => {
+    assert.equal(hex(B.batVolume()), '44 52 30 42 42 4d 00 00 00 00 00 00 00 00');
+    assert.equal(hex(B.setBatVolume(12)), '44 52 30 41 42 4d 0c 00 00 00 00 00 00 00');
+    assert.equal(hex(B.setBatVolume(0)), '44 52 30 41 42 4d 00 00 00 00 00 00 00 00');
+    // Never more than the X8's 40 dB, and never below 0.
+    assert.equal(hex(B.setBatVolume(41)), '44 52 30 41 42 4d 28 00 00 00 00 00 00 00');
+    assert.equal(hex(B.setBatVolume(-3)), '44 52 30 41 42 4d 00 00 00 00 00 00 00 00');
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 4d 0c 00 00 00 00 00 00 00')), { type: 'bat-volume', down: 12 });
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 4d 28 00 00 00 00 00 00 00')), { type: 'bat-volume', down: 40 });
+    const refused = B.parse(B.batVolume().map((b, i) => i === 3 ? 0xa5 : b));
+    assert.deepEqual([refused.type, refused.reason, refused.number], ['refused', 'unknown', B.BAT.VOLUME]);
+});
+
+test('B315: the backlight is turned off and on, and the status says when it is off', () => {
+    assert.equal(hex(B.setBacklight(false)), '44 52 30 41 42 4e 00 00 00 00 00 00 00 00');
+    assert.equal(hex(B.setBacklight(true)), '44 52 30 41 42 4e 01 00 00 00 00 00 00 00');
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 4e 00 00 00 00 00 00 00 00')), { type: 'bat-light', on: false });
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 4e 01 00 00 00 00 00 00 00')), { type: 'bat-light', on: true });
+    const status = (flags) => B.parse(Uint8Array.from([0x44, 0x52, 0x30, 0x20, 0x42, 0x40, 0x01, 0x3b, flags, 0, 0, 0, 0, 0]));
+    assert.equal(status(0x10).backlightOff, true);
+    assert.equal(status(0x0f).backlightOff, false);
+    // Bit 4 changes none of the other flags.
+    assert.deepEqual([status(0x19).screenOpen, status(0x19).playbackOpen, status(0x19).locked, status(0x19).backlightOff], [true, true, false, true]);
+});
+
+test('B315: the build that has the volume, the backlight button and Mono, and Mono is switch 19', () => {
+    assert.equal(B.PHONE_VOLUME_BUILD, 315);
+    assert.equal(B.VOLUME_DOWN_MAX, 40);
+    const build = (number) => B.parse(Uint8Array.from([0x44, 0x52, 0x30, 0x20, 0x42, 0x40, number >> 8, number & 0xff, 0, 0, 0, 0, 0, 0])).build;
+    assert.equal(build(314) >= B.PHONE_VOLUME_BUILD, false);
+    assert.equal(build(315) >= B.PHONE_VOLUME_BUILD, true);
+    assert.equal(B.BAT_SETTING.MONO, 19);
+    assert.equal(hex(B.setBatSetting(B.BAT_SETTING.MONO, 1)), '44 52 30 41 42 47 13 00 00 01 00 00 00 00');
+    // Switch 19 is bit 3 of the first of the three switch bytes, in the values and in what is offered.
+    assert.equal(B.parse(bytes('44 52 30 20 42 47 08 00 00 00 00 00 00 00')).values[19], 1);
+    assert.equal(B.parse(bytes('44 52 30 20 42 47 04 08 02 b3 02 0d 1f 54')).values[19], 0);
+    assert.equal(B.parse(bytes('44 52 30 20 42 48 0f ff ff 3f 33 00 34 00')).switches >>> 19 & 1, 1);
+    assert.equal(B.parse(bytes('44 52 30 20 42 48 07 ff ff 3f 33 00 34 00')).switches >>> 19 & 1, 0);
+});
+
+test('a slider\'s values go on at most one every 200 ms, the first at once and the last always', async () => {
+    const sent = [];
+    const start = Date.now();
+    const send = B.latestEvery(200, (value) => sent.push([value, Date.now() - start]));
+    send(1);
+    send(2);
+    send(3);
+    assert.deepEqual(sent.map((one) => one[0]), [1]);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    send(4);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.deepEqual(sent.map((one) => one[0]), [1, 4]);
+    assert.ok(sent[1][1] >= 190, 'the second value waited: ' + sent[1][1] + ' ms');
+    // After a pause, a value goes at once again.
+    send(5);
+    assert.deepEqual(sent.map((one) => one[0]), [1, 4, 5]);
 });

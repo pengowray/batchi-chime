@@ -3,7 +3,7 @@
 /* A fake X8 for trying the X8 Bluetooth tab in a browser with no AK-BT1. The page loads
    this file only when its address has ?fake-x8, so the published page never runs it.
 
-     ?fake-x8              an X8 with bat firmware B305
+     ?fake-x8              an X8 with bat firmware B315 (&fake-x8-build=305 for an earlier build)
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -22,10 +22,16 @@
 (function () {
     const B = window.X8Bluetooth;
     const kind = new URLSearchParams(location.search).get('fake-x8') || 'bat';
+    const build = Number(new URLSearchParams(location.search).get('fake-x8-build')) || 315;
 
     const fake = {
         firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
-        build: 305,
+        build: build,
+        /* How many dB the output is turned down, every value the page set, and whether the
+           backlight is fully off. */
+        volumeDown: 6,
+        volumeSets: [],
+        lightOff: false,
         /* Touches from the page, as [x, y, down], and how many packets of pictures to lose. */
         touches: [],
         dropPictures: 0,
@@ -67,9 +73,10 @@
            that the fake offers. `dropBatSets` leaves settings messages without an answer. */
         batSettings: {
             0: 1, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 1, 12: 0, 13: 0, 14: 1, 15: 1, 16: 0, 17: 0,
-            18: kind === 'locked' ? 1 : 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2
+            18: kind === 'locked' ? 1 : 0, 19: 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2
         },
-        batOffered: 0x7ffff,
+        /* The Mono switch came with B315. */
+        batOffered: build >= B.PHONE_VOLUME_BUILD ? 0xfffff : 0x7ffff,
         batListen: 0x3f,
         batInputs: ['3', '4'],
         dropBatSets: false,
@@ -442,7 +449,8 @@
             toPage(from(B.CLASS.PAYLOAD, [B.PAYLOAD.INFO, 2, 0, 0, 0, 0, 0, 0, 0, payload.length]), payload);
         }
         function sendBatStatus() {
-            const flags = (fake.screenOpen ? 1 : 0) | (locked() ? 2 : 0) | (fake.code ? 4 : 0);
+            const flags = (fake.screenOpen ? 1 : 0) | (locked() ? 2 : 0) | (fake.code ? 4 : 0)
+                | (fake.lightOff && fake.build >= B.PHONE_VOLUME_BUILD ? 0x10 : 0);
             toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, flags, fake.mode, result, resultCount, resultMode]));
         }
 
@@ -546,7 +554,7 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.PICTURE) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.LIGHT) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STREAM) {
@@ -565,6 +573,21 @@
                     if (fake.build < B.PICTURE_BUILD || fake.code === null) refuse(bytes, 0xa5);
                     else if (number === B.BAT.TOUCH) touched(bytes);
                     else sendPicture(new DataView(Uint8Array.from(bytes).buffer).getUint32(6), bytes[11]);
+                    return;
+                }
+                /* These two need no Remote code. */
+                if (number === B.BAT.VOLUME || number === B.BAT.LIGHT) {
+                    if (fake.build < B.PHONE_VOLUME_BUILD) { refuse(bytes, 0xa5); return; }
+                    if (number === B.BAT.VOLUME) {
+                        if (packetKind === B.KIND.SET) {
+                            fake.volumeDown = Math.min(B.VOLUME_DOWN_MAX, bytes[6]);
+                            fake.volumeSets.push(bytes[6]);
+                        }
+                        toPage(from(B.CLASS.SETTING, [0x42, 0x4d, fake.volumeDown]));
+                    } else {
+                        fake.lightOff = bytes[6] === 0;
+                        toPage(from(B.CLASS.SETTING, [0x42, 0x4e, bytes[6]]));
+                    }
                     return;
                 }
                 if (number >= B.BAT.SETTINGS) {
@@ -605,7 +628,7 @@
         function sendBatSettings() {
             const v = fake.batSettings;
             let on = 0;
-            for (let i = 0; i < 19; i += 1) on |= v[i] << i;
+            for (let i = 0; i < 20; i += 1) on |= v[i] << i;
             toPage(from(B.CLASS.SETTING, [0x42, 0x47, on >> 16, on >> 8 & 0xff, on & 0xff, v[32] | v[33] << 3 | v[34] << 5, v[35] >> 8, v[35] & 0xff, v[36], v[37] | v[38] << 4]));
             const name = function (text) { return [text ? text.charCodeAt(0) : 0, text && text.length > 1 ? text.charCodeAt(1) : 0]; };
             const offered = fake.batOffered;
@@ -680,6 +703,7 @@
 
         function touched(bytes) {
             fake.touches.push([bytes[8] << 8 | bytes[9], bytes[10] << 8 | bytes[11], bytes[6] === 1]);
+            fake.lightOff = false;
             const reply = Uint8Array.from(bytes.slice(0, B.PACKET_LENGTH));
             reply[3] = B.KIND.FROM_X8;
             toPage(reply);
@@ -951,9 +975,12 @@
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
            screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
-           needsAdvertisement, outOfRange. */
+           needsAdvertisement, outOfRange, volumeDown, lightOff. */
         fake.drop = close;
-        fake.press = pressButton;
+        fake.press = function (number) {
+            fake.lightOff = false;
+            return pressButton(number);
+        };
         /* FakeX8.popup('ERROR 33') shows a pop-up, and FakeX8.popup('') closes it. */
         fake.popup = function (text) {
             const command = text.indexOf('CAUTION') === 0 ? B.PAYLOAD.CAUTION : text.indexOf('CONFIRM') === 0 ? B.PAYLOAD.CONFIRM : B.PAYLOAD.ERROR;

@@ -260,7 +260,14 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .transport [data-state="recording"] { color: var(--rec); }
 /* The state, the input levels and the take's time stay in view while the tab scrolls, so a take
    that is still recording shows from anywhere on the page. */
-.transport { position: sticky; top: 0; z-index: 2; margin: 0 -4px 8px; padding: 6px 4px; background: var(--bg); }
+.state-bar { position: sticky; top: 0; z-index: 2; margin: 0 -4px 8px; padding: 6px 4px; background: var(--bg); }
+.state-bar .transport { margin: 0; }
+/* The headphone volume is in the same bar, so it can be turned down from anywhere on the page.
+   The value has a fixed width, so the slider keeps its length as the number changes. */
+.volume-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.6em; gap: 10px; align-items: center; min-height: 40px; }
+.volume-line[hidden] { display: none; }
+.volume-line input { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
+.state-bar .setting-note { margin: 0 0 4px; }
 .mini-meters { display: flex; align-items: flex-end; gap: 3px; height: 24px; margin: 0 12px 0 auto; align-self: center; }
 .mini-meters span { display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--line) 35%, transparent); }
 .mini-meters i { width: 100%; border-radius: 1px; background: var(--accent); }
@@ -380,7 +387,8 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .x8-screen canvas { display: block; width: 320px; max-width: 100%; margin: 0 0 12px; background: #000; outline: 1px solid var(--line); cursor: pointer; touch-action: none; }
 .x8-screen canvas.old { opacity: .5; }
 .x8-screen canvas.locked { cursor: default; touch-action: auto; }
-.screen-bar { display: flex; align-items: center; gap: 12px; }
+.screen-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.screen-bar[hidden] { display: none; }
 .screen-bar .plain { margin: 0 0 12px; }
 .screen-bar .hint { font-variant-numeric: tabular-nums; }
 .screen-bar .hint.error { color: var(--rec); font-weight: 600; }

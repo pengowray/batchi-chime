@@ -78,6 +78,9 @@
         },
         notOpen: function (name) { return name + ': BAT DETECTOR is not open on the X8. Open it, then try again.'; },
         notSent: function (name) { return name + ': not sent. The connection to the X8 failed.'; },
+        /* How far the X8's output is turned down, as the X8's own OUTPUT LEVEL is written. */
+        volume: function (down) { return (down === 0 ? '0' : '-' + down) + ' dB'; },
+        volumeName: 'Headphone volume',
         unknownResult: function (code) { return 'Result ' + code + ' from the X8 is newer than this page. Reload the page.'; }
     };
 
@@ -113,6 +116,8 @@
        asked for at the press time to arrive. Here the command would go at once, so it
        waits this long at most for the location. */
     const LOCATION_WAIT_MS = 3000;
+    /* Between two changes of the headphone volume while its slider is dragged: 5 a second. */
+    const VOLUME_EVERY_MS = 200;
 
     /* Tries to reach an X8 again after its connection dropped, and the wait between them. A
        try itself takes up to x8_bt.js's KNOWN_TRIES_MS. */
@@ -312,6 +317,71 @@
         /* A picture of the X8's screen, and touches on it (x8_bt_screen.js). */
         const screen = window.X8BluetoothScreen.setUp(element('bt-screen'), request, send);
 
+        /* The headphone volume, from bat firmware B315: how many dB the X8's output is turned
+           down, which the X8 is asked for once on each connection. `volumeDown` is the X8's
+           latest answer, or null before it. The slider's value is that number below 0. */
+        const volumeSlider = element('bt-volume-slider');
+        let volumeDown = null;
+        let volumeAsked = false;
+        let volumeDragging = false;
+        /* Changes sent and not answered yet. */
+        let volumePending = 0;
+
+        function volumeOffered() {
+            return linkState === 'connected' && lock === 'open' && bat === 'present' && batStatus.build >= B.PHONE_VOLUME_BUILD;
+        }
+
+        function volumeNote(text) {
+            element('bt-volume-note').hidden = text === '' || !volumeOffered();
+            setText('bt-volume-note', text);
+        }
+
+        /* While the slider is dragged and until the X8 has answered, the number is the one
+           asked for, in the accent colour. After that the slider and the number are the X8's. */
+        function showVolume() {
+            const offered = volumeOffered();
+            element('bt-volume').hidden = !offered;
+            if (!offered) volumeNote('');
+            volumeSlider.disabled = volumeDown === null || batSettings.testing();
+            const asking = volumeDragging || volumePending > 0;
+            if (!asking && volumeDown !== null) volumeSlider.value = String(-volumeDown);
+            const shown = asking ? -Number(volumeSlider.value) : volumeDown;
+            setText('bt-volume-value', shown === null ? TEXT.none : TEXT.volume(shown));
+            element('bt-volume-value').classList.toggle('asked', asking && shown !== volumeDown);
+            if (offered && !volumeAsked && !batSettings.testing()) askVolume();
+        }
+
+        async function askVolume() {
+            const mine = session;
+            volumeAsked = true;
+            const reply = await request(B.batVolume(), settingReply('bat-volume', B.BAT.VOLUME), REPLY_WAIT_MS);
+            if (mine !== session) return;
+            /* No answer: asked again after the next status from the X8. */
+            if (reply === null) volumeAsked = false;
+        }
+
+        const sendVolume = B.latestEvery(VOLUME_EVERY_MS, async function (down) {
+            if (!link) return;
+            const mine = session;
+            volumePending += 1;
+            const reply = await request(B.setBatVolume(down), settingReply('bat-volume', B.BAT.VOLUME), REPLY_WAIT_MS);
+            if (mine !== session) return;
+            volumePending -= 1;
+            if (reply === null) volumeNote(TEXT.noAnswer(TEXT.volumeName));
+            else if (reply.type === 'refused') volumeNote(TEXT.refused(TEXT.volumeName, reply.reason));
+            else volumeNote('');
+            showVolume();
+        });
+        volumeSlider.addEventListener('input', function () {
+            volumeDragging = true;
+            sendVolume(-Number(volumeSlider.value));
+            showVolume();
+        });
+        volumeSlider.addEventListener('change', function () {
+            volumeDragging = false;
+            showVolume();
+        });
+
         function clearLive() {
             bats.reset();
             screen.reset();
@@ -433,6 +503,7 @@
             section.querySelectorAll('[data-mode]').forEach(function (modeButton) {
                 modeButton.setAttribute('aria-pressed', String(present && !closed && Number(modeButton.dataset.mode) === batStatus.mode));
             });
+            showVolume();
             askForStream();
         }
 
@@ -514,6 +585,9 @@
                 files.packet(parsed);
             } else if (parsed.type === 'bat-settings' || parsed.type === 'bat-offered') {
                 batSettings.packet(parsed);
+            } else if (parsed.type === 'bat-volume') {
+                volumeDown = parsed.down;
+                showVolume();
             } else if (parsed.type === 'battery') {
                 showBattery(parsed.level);
             } else if (parsed.type === 'popup') {
@@ -544,6 +618,10 @@
             triedCode = null;
             streamBits = 0;
             streamRefused = false;
+            volumeDown = null;
+            volumeAsked = false;
+            volumeDragging = false;
+            volumePending = 0;
             busy = false;
             clearInterval(statusTimer);
             waits.slice().forEach(function (wait) { wait.done(null); });

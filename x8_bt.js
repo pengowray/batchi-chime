@@ -47,7 +47,7 @@
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
     const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246,
-        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c };
+        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c, VOLUME: 0x424d, LIGHT: 0x424e };
     /* The first build that answers BAT.SCREEN. From this build PLAY over Bluetooth plays or
        pauses the current file in MANUAL; in earlier builds it swaps between BAT DETECTOR's
        screen and MANUAL's, as the X8's own PLAY button does. */
@@ -61,15 +61,20 @@
     const UART_FIX_BUILD = 310;
     /* From this build the X8 deletes a file only for a phone that gave the Remote code. */
     const DELETE_CODE_BUILD = 314;
+    /* The first build that answers BAT.VOLUME and BAT.LIGHT, says in its status that the
+       backlight is off, and has the Mono switch. Not used with a real X8 yet. */
+    const PHONE_VOLUME_BUILD = 315;
+    /* The most dB that BAT.VOLUME turns the X8's output down. */
+    const VOLUME_DOWN_MAX = 40;
     const UART_FIX_COUNT = 0x818300cc;
     /* BAT DETECTOR's settings, by the numbers of BAT.SETTINGS. Those below 32 are switches. */
     const BAT_SETTING = {
         MIX_FILE: 0, GUANO: 1, PAUSE_WITH_REC: 2, MUTE_WHILE_RECORDING: 3, SPEAKER: 4, BATTERIES_ON_WEAK_USB: 5,
         CLOCK_FROM_CHIMES: 6, PHONE_REMOTE: 7, OLDER_COMB: 8, FASTER_RETURN: 9, LATER_LOW_GAIN: 10, BACKLIGHT_OFF: 11,
-        DEBUG_INFO: 12, FREEZE_SCREEN: 13, MARK_BATS: 14, MARK_TONES: 15, MARK_AUDIBLE: 16, MARK_CLICKS: 17, REMOTE_CODE: 18,
+        DEBUG_INFO: 12, FREEZE_SCREEN: 13, MARK_BATS: 14, MARK_TONES: 15, MARK_AUDIBLE: 16, MARK_CLICKS: 17, REMOTE_CODE: 18, MONO: 19,
         LOWEST_BAT_CALL: 32, AUTO_VOLUME: 33, LISTEN_TO: 34, HET_TUNING: 35, COMB_TUNING: 36, FD_DIVISION: 37, TE_FACTOR: 38
     };
-    const SWITCH_COUNT = 19;
+    const SWITCH_COUNT = 20;
     /* The values that LOWEST_BAT_CALL (kHz), FD_DIVISION and TE_FACTOR count along. */
     const LOWEST_BAT_CALLS = [14, 16, 18, 20, 25];
     const FD_DIVISIONS = [4, 8, 10, 16, 20];
@@ -558,6 +563,45 @@
         return packet(CLASS.SETTING, KIND.GET, u16(BAT.PICTURE).concat(u16(first >>> 16), u16(first & 0xffff), u16(packets)));
     }
 
+    /* Asks how many dB the X8's output is turned down: 0 to VOLUME_DOWN_MAX, and 0 for not
+       turned down. It applies to everything the X8 plays (headphones, speaker and line out)
+       in every app, after the X8's own volume control, and the X8 keeps it over power-off. */
+    function batVolume() {
+        return getSetting(BAT.VOLUME);
+    }
+
+    /* Turns the X8's output down by `decibels`. The X8 answers with the value now in use. */
+    function setBatVolume(decibels) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.VOLUME).concat([Math.max(0, Math.min(VOLUME_DOWN_MAX, Math.round(decibels)))]));
+    }
+
+    /* Turns the X8's backlight fully off, or on again. A touch or a button on the X8 also
+       turns it on. The X8 answers with the same byte. */
+    function setBacklight(on) {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.LIGHT).concat([on ? 1 : 0]));
+    }
+
+    /* Calls `action(value)` with the values given to the returned function: the first at
+       once, and then at most one every `ms`. A value that had to wait is replaced by a newer
+       one, so the last value given is always passed on. */
+    function latestEvery(ms, action) {
+        let waiting = false;
+        let timer = null;
+        let latest;
+        function run() {
+            timer = null;
+            if (!waiting) return;
+            waiting = false;
+            timer = setTimeout(run, ms);
+            action(latest);
+        }
+        return function (value) {
+            latest = value;
+            waiting = true;
+            if (timer === null) run();
+        };
+    }
+
     /* The pixels of a 'picture' packet, as RGB565. A run's first byte has its length in the low
        5 bits (0: the length is in 2 bytes of its own) and, in the high 3 bits, its colour's place
        in the table of the latest 7 colours (7: a new colour in 2 bytes). */
@@ -634,6 +678,8 @@
                     locked: (bytes[8] & 2) !== 0, codeNeeded: (bytes[8] & 4) !== 0,
                     /* BAT PLAYBACK is open. Builds before B301 never say so. */
                     playbackOpen: (bytes[8] & 8) !== 0,
+                    /* The backlight is fully off. Builds before B315 never say so. */
+                    backlightOff: (bytes[8] & 0x10) !== 0,
                     /* Listening mode code, 0 for unknown. */
                     mode: bytes[9],
                     /* The latest command's result code (0 for none yet), a count that goes up
@@ -689,6 +735,9 @@
                     inputs: [bytes.slice(10, 12), bytes.slice(12, 14)].map(ascii).filter(Boolean)
                 };
             }
+            /* How many dB the X8's output is turned down. */
+            if (number === BAT.VOLUME) return { type: 'bat-volume', down: bytes[6] };
+            if (number === BAT.LIGHT) return { type: 'bat-light', on: bytes[6] === 1 };
             if (number === BAT.CPU_TEST) {
                 return {
                     type: 'cpu-test', running: (bytes[6] & 1) !== 0, detectorOpen: (bytes[6] & 2) !== 0,
@@ -1142,7 +1191,9 @@
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
-        PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD, UART_FIX_COUNT: UART_FIX_COUNT, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
+        PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
+        PHONE_VOLUME_BUILD: PHONE_VOLUME_BUILD, VOLUME_DOWN_MAX: VOLUME_DOWN_MAX, batVolume: batVolume, setBatVolume: setBatVolume, setBacklight: setBacklight, latestEvery: latestEvery,
+        UART_FIX_COUNT: UART_FIX_COUNT, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
         CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,
         BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,

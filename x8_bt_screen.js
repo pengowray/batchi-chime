@@ -4,8 +4,9 @@
    to touch it. With the checkbox on, a press, a drag and a lift on the picture are sent as a finger
    on the screen, and a new picture is read after the lift. The checkbox is off when the page loads
    and after each disconnect, so a finger that scrolls the page over the picture touches nothing.
-   The group needs bat firmware B305 or later with Remote code on, because a touch can do
-   everything that a finger can.
+   The picture and the touches need bat firmware B305 or later with Remote code on, because a
+   touch can do everything that a finger can. From B315 the group also has a button that turns the
+   X8's backlight off and on, which needs no Remote code. That button has not been used with a real X8.
 
    x8_bt_tab.js calls X8BluetoothScreen.setUp once. Pictures and taps have been used with a real X8:
    a picture takes 4 to 9 s. */
@@ -14,10 +15,14 @@
 
     const TEXT = {
         heading: 'X8 screen',
+        lightOff: 'Turn X8 screen off',
+        lightOn: 'Turn X8 screen on',
+        lightSilent: function (name) { return name + ': no answer from the X8. Not changed.'; },
+        lightRefused: function (name, reason) { return name + ': the X8 refused (' + reason + ').'; },
         refresh: 'Refresh',
         touches: 'Send taps and drags on the picture to the X8',
         picture: 'The X8’s screen',
-        needsCode: 'On the X8, turn on Remote code in SETTINGS, Phone tab.',
+        needsCode: 'To see the X8\u2019s screen here, turn on Remote code on the X8 (SETTINGS, Phone tab).',
         reading: function (percent) { return 'Reading the screen: ' + percent + '%'; },
         read: function (time) { return 'Picture read at ' + time; },
         testing: 'Locked until the CPU test ends.',
@@ -55,6 +60,16 @@
 
         const group = make('details', 'menu');
         group.append(make('summary', '', TEXT.heading));
+        /* The backlight button is above the part that needs the Remote code, and shows without it.
+           `lightOff` is what the X8's status said last, or its answer to a press. */
+        let lightOff = false;
+        let lightBusy = false;
+        const lightBar = make('div', 'screen-bar');
+        const light = make('button', 'plain');
+        light.type = 'button';
+        const lightNote = make('p', 'hint error');
+        lightNote.setAttribute('role', 'status');
+        lightBar.append(light, lightNote);
         const needsCode = make('p', 'hint', TEXT.needsCode);
         const body = make('div', 'x8-screen');
         const canvas = make('canvas');
@@ -73,7 +88,7 @@
         touchesOn.type = 'checkbox';
         touches.append(touchesOn, ' ' + TEXT.touches);
         body.append(touches, canvas, bar);
-        group.append(needsCode, body);
+        group.append(lightBar, needsCode, body);
         container.append(group);
         const context = canvas.getContext('2d');
 
@@ -184,6 +199,28 @@
             else reading += 1;
         });
 
+        function showLight() {
+            lightBar.hidden = status === null || status.build < B.PHONE_VOLUME_BUILD;
+            const text = lightOff ? TEXT.lightOn : TEXT.lightOff;
+            if (light.textContent !== text) light.textContent = text;
+            light.disabled = testing || lightBusy;
+        }
+        light.addEventListener('click', async function () {
+            const name = light.textContent;
+            lightBusy = true;
+            lightNote.textContent = '';
+            showLight();
+            const answer = await request(B.setBacklight(lightOff), function (parsed) {
+                return parsed.type === 'bat-light' || (parsed.type === 'refused' && parsed.classByte === B.CLASS.SETTING && parsed.number === B.BAT.LIGHT);
+            }, REPLY_WAIT_MS);
+            lightBusy = false;
+            if (status === null) return;
+            if (answer === null) lightNote.textContent = TEXT.lightSilent(name);
+            else if (answer.type === 'refused') lightNote.textContent = TEXT.lightRefused(name, answer.reason);
+            else lightOff = !answer.on;
+            showLight();
+        });
+
         function show(newStatus, isTesting) {
             const was = usable();
             /* A CPU test also ends the reading of a picture, which would change its results. */
@@ -195,6 +232,9 @@
             }
             status = newStatus;
             testing = isTesting;
+            /* A status that was on its way during a press is older than the press's answer. */
+            if (status !== null && !lightBusy) lightOff = status.backlightOff;
+            showLight();
             touchesOn.disabled = testing;
             lock();
             container.hidden = status === null || status.build < B.PICTURE_BUILD;
@@ -213,6 +253,8 @@
             canvas.classList.remove('old');
             say('');
             touchesOn.checked = false;
+            lightBusy = false;
+            lightNote.textContent = '';
             show(null, false);
         }
 
