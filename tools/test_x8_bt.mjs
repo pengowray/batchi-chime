@@ -1322,3 +1322,16 @@ test('Listen to counts as the one input choice offered, when the X8 reports a ch
     assert.equal(B.listenInEffect(3, { listen: [0, 1, 2] }), 3);
     assert.equal(B.listenInEffect(3, null), 3);
 });
+
+test('the fake X8 offers Older COMB only before B312, as a real X8 does', async () => {
+    const olderComb = 1 << B.BAT_SETTING.OLDER_COMB;
+    await withFakeX8('?fake-x8&fake-x8-build=311', async ({ fake }) => {
+        assert.equal(fake.batOffered & olderComb, olderComb);
+        assert.equal(fake.batSettings[B.BAT_SETTING.COMB_TUNING], 20);
+    });
+    await withFakeX8('?fake-x8&fake-x8-build=317', async ({ fake }) => {
+        assert.equal(fake.batOffered & olderComb, 0);
+        assert.equal(fake.batSettings[B.BAT_SETTING.COMB_TUNING], 0);
+        assert.equal(B.batSettingSettable(B.BAT_SETTING.OLDER_COMB, 1, { switches: fake.batOffered, listen: [] }, 317), false);
+    });
+});

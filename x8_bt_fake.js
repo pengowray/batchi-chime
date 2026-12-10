@@ -31,6 +31,8 @@
     const B = window.X8Bluetooth;
     const kind = new URLSearchParams(location.search).get('fake-x8') || 'bat';
     const build = Number(new URLSearchParams(location.search).get('fake-x8-build')) || 315;
+    /* B312 took out the Older COMB switch, and its COMB tuning reads as 0 from then on. */
+    const OLDER_COMB_GONE_BUILD = 312;
     const phoneScreen = new URLSearchParams(location.search).get('fake-x8-phone-screen');
 
     const fake = {
@@ -89,10 +91,10 @@
            that the fake offers. `dropBatSets` leaves settings messages without an answer. */
         batSettings: {
             0: 1, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0, 11: 1, 12: 0, 13: 0, 14: 1, 15: 1, 16: 0, 17: 0,
-            18: kind === 'locked' ? 1 : 0, 19: 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: 20, 37: 2, 38: 2, 39: 2
+            18: kind === 'locked' ? 1 : 0, 19: 0, 32: 2, 33: 1, 34: 3, 35: 450, 36: build >= OLDER_COMB_GONE_BUILD ? 0 : 20, 37: 2, 38: 2, 39: 2
         },
-        /* The Mono switch came with B315. */
-        batOffered: build >= B.PHONE_VOLUME_BUILD ? 0x1fffff : 0x7ffff,
+        /* The Mono switch came with B315. Older COMB (switch 8) went with B312, as on a real X8. */
+        batOffered: (build >= B.PHONE_VOLUME_BUILD ? 0x1fffff : 0x7ffff) & ~(build >= OLDER_COMB_GONE_BUILD ? 1 << B.BAT_SETTING.OLDER_COMB : 0),
         batListen: 0x3f,
         batInputs: ['3', '4'],
         dropBatSets: false,
