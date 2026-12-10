@@ -21,6 +21,13 @@
    The Mute while recording switch is shown twice: with the Sound page's switches, and beside
    Record as Headphones while recording, Muted or Playing. Both show the X8's value.
 
+   Favourites are named sets of these settings that the browser keeps (x8_favourites.js).
+   They are listed above the X8's pages. A press on one shows what Apply would change, as
+   the setting, its value now and the favourite's value. Apply sends one setting at a time
+   and waits for the X8's answer to each, and Undo then sets the old values again. A
+   favourite has every setting that the X8 could be set to when it was saved. The Remote
+   code switch is never in one, because only the X8 itself changes it.
+
    x8_bt_tab.js calls X8BluetoothBatSettings.setUp once. */
 (function () {
     const B = window.X8Bluetooth;
@@ -92,6 +99,52 @@
             const name = names[choice - 4];
             return /^\d$/.test(name) ? 'Input ' + name : { EL: 'EXT IN left', ER: 'EXT IN right', L: 'Left', R: 'Right' }[name] || name;
         },
+        /* Favourites. */
+        favourites: 'Favourites',
+        favouritesEmpty: 'None saved yet. A favourite keeps these bat settings under a name, on this device.',
+        saveAs: 'Save as favourite',
+        favouriteName: 'Favourite name',
+        save: 'Save',
+        cancel: 'Cancel',
+        apply: 'Apply',
+        rename: 'Rename',
+        saveName: 'Save name',
+        remove: 'Delete',
+        undo: 'Undo',
+        on: 'On',
+        off: 'Off',
+        inUse: 'in use',
+        changeCount: function (count) { return count + (count === 1 ? ' change' : ' changes'); },
+        changeColumns: ['Setting', 'Now', 'Favourite'],
+        same: 'The X8 already has these settings.',
+        skipped: function (count) {
+            return count === 1 ? '1 setting skipped: this X8 does not offer it.' : count + ' settings skipped: this X8 does not offer them.';
+        },
+        /* A switch of Sounds to mark, in the list of changes. */
+        markNamed: function (name) { return 'Sounds to mark: ' + name; },
+        quoted: function (name) { return '\u201c' + name + '\u201d'; },
+        settingCount: function (count) { return count + (count === 1 ? ' setting' : ' settings'); },
+        applying: function (name, at, total) { return 'Applying ' + TEXT.quoted(name) + ': setting ' + at + ' of ' + total + '\u2026'; },
+        applied: function (name, changed) { return 'Applied ' + TEXT.quoted(name) + ': ' + TEXT.settingCount(changed) + ' changed.'; },
+        appliedKept: function (name, changed, total, kept) {
+            return 'Applied ' + TEXT.quoted(name) + ': ' + changed + ' of ' + TEXT.settingCount(total) + ' changed. The X8 kept its own value for ' + kept.join(', ') + '.';
+        },
+        stopped: function (action, setting, why, changed, total) {
+            return action + ' stopped at ' + setting + ': ' + why + '. ' + changed + ' of ' + TEXT.settingCount(total) + ' changed.';
+        },
+        whySilent: 'no answer from the X8',
+        whyRefused: function (reason) { return 'the X8 refused (' + reason + ')'; },
+        undoing: function (at, total) { return 'Undoing: setting ' + at + ' of ' + total + '\u2026'; },
+        undone: 'Undone. The settings are as they were before Apply.',
+        undoKept: function (kept) { return 'Undone, except that the X8 kept its own value for ' + kept.join(', ') + '.'; },
+        saved: function (name) { return 'Saved ' + TEXT.quoted(name) + '.'; },
+        replaced: function (name) { return 'Saved ' + TEXT.quoted(name) + '. It replaced the earlier favourite with that name.'; },
+        deleted: function (name) { return 'Deleted ' + TEXT.quoted(name) + '.'; },
+        restored: function (name) { return 'Restored ' + TEXT.quoted(name) + '.'; },
+        restoredEarlier: function (name) { return 'Restored the earlier ' + TEXT.quoted(name) + '.'; },
+        nameNeeded: 'Type a name for the favourite.',
+        nameTaken: function (name) { return 'Another favourite is already named ' + TEXT.quoted(name) + '.'; },
+
         silent: function (name) { return name + ': no answer from the X8. Not changed.'; },
         refused: function (name, reason) { return name + ': the X8 refused (' + reason + ').'; },
 
@@ -157,17 +210,24 @@
         let running = false;
         /* Goes up at the end of a connection, so that a wait from an earlier one can tell. */
         let session = 0;
-        /* Changes not answered yet, as [number, value], and the one sent. */
+        /* Changes not answered yet, as [number, value, done], and the one sent. `done(answer)`
+           is optional, and is called with the X8's answer, or null for no answer. */
         let queue = [];
         let sent = null;
         const names = {};
+        /* For the favourites' list of changes: each setting's name there where it differs
+           from its control's, and how to write one of its values. */
+        const tableNames = {};
+        const formats = {};
+        /* The favourite being applied or undone, or null: the controls are locked for it. */
+        let applying = null;
         const notes = {};
         /* A second line for a setting that is shown in two places, by the setting's number. */
         const secondNotes = {};
         const draws = [];
 
         const open = function () { return status !== null && (status.screenOpen || status.playbackOpen); };
-        const usable = function () { return open() && values !== null && offered !== null && !running && !offered.testing; };
+        const usable = function () { return open() && values !== null && offered !== null && !running && !offered.testing && applying === null; };
         const offers = function (number) { return offered !== null && (offered.switches >>> number & 1) === 1; };
 
         /* The value asked for and not answered, or undefined. */
@@ -182,10 +242,14 @@
             };
         }
 
-        function ask(number, value) {
+        function ask(number, value, done) {
             note(number, '');
-            queue = queue.filter(function (change) { return change[0] !== number; });
-            queue.push([number, value]);
+            queue = queue.filter(function (change) {
+                if (change[0] !== number) return true;
+                if (change[2]) change[2](null);
+                return false;
+            });
+            queue.push([number, value, done]);
             draw();
             if (sent === null) sendNext();
         }
@@ -197,10 +261,12 @@
                 const answer = await request(B.setBatSetting(sent[0], sent[1]), reply('bat-offered', B.BAT.SETTINGS), REPLY_WAIT_MS);
                 if (mine !== session) return;
                 const number = sent[0];
+                const done = sent[2];
                 sent = null;
                 if (answer === null) note(number, TEXT.silent(names[number]));
                 else if (answer.type === 'refused') note(number, TEXT.refused(names[number], answer.reason));
                 draw();
+                if (done) done(answer);
             }
         }
 
@@ -236,6 +302,7 @@
             input.setAttribute('aria-describedby', state.id);
             label.append(input, name);
             row.append(label, state, noteFor(number, name));
+            formats[number] = function (value) { return value === 1 ? TEXT.on : TEXT.off; };
             /* The press only asks: draw() puts the box back to the X8's value. */
             input.addEventListener('change', function () { ask(number, input.checked ? 1 : 0); });
             draws.push(function () {
@@ -268,6 +335,7 @@
                 return input;
             });
             const state = make('p', 'hint');
+            formats[number] = function (value) { return options[value] === undefined ? String(value) : options[value]; };
             draws.push(function () {
                 const value = values === null ? undefined : values[number];
                 const asked = askedFor(number);
@@ -288,6 +356,7 @@
             const select = make('select');
             row.append(make('span', 'setting-name', TEXT.listenTo), select);
             select.addEventListener('change', function () { ask(number, Number(select.value)); });
+            formats[number] = function (value) { return (offered !== null && value <= 5 && TEXT.listen(value, offered.inputs)) || String(value); };
             let shown = '';
             draws.push(function () {
                 const key = offered === null ? '' : offered.listen.join() + '/' + offered.inputs.join();
@@ -316,6 +385,7 @@
             input.setAttribute('aria-label', name);
             const shown = make('span', 'slider-value');
             row.append(make('span', 'setting-name', name), shown, input);
+            formats[number] = format;
             let dragging = false;
             input.addEventListener('input', function () {
                 dragging = true;
@@ -406,6 +476,328 @@
             setText(closedNote, text);
             closedNote.hidden = text === '';
         });
+
+        /* Favourites: above the X8's pages, because applying one is the short way to many settings. */
+
+        let favouriteStorage = null;
+        try {
+            favouriteStorage = window.localStorage;
+        } catch (error) {
+            /* Some private windows refuse even to name it. */
+        }
+        const favourites = window.X8Favourites.open(favouriteStorage);
+        /* The favourite whose changes are shown, whether its name is being edited, and whether
+           the name of a new one is being typed. */
+        let openId = null;
+        let renaming = false;
+        let naming = false;
+        /* What Undo does now, or null. */
+        let undo = null;
+        /* The list's rows as drawn: { favourite, button, state, panel }. */
+        let rows = [];
+
+        const settingName = function (number) { return tableNames[number] || names[number] || String(number); };
+        const valueText = function (number, value) { return value === undefined || !formats[number] ? TEXT.none : formats[number](value); };
+        const settable = function (number, value) { return status !== null && B.batSettingSettable(number, value, offered, status.build); };
+        /* While no bat screen is open the X8 answers nothing about its settings, so the
+           values the page has may be old: nothing is compared with them or saved from them. */
+        const known = function () { return values !== null && offered !== null && open(); };
+        /* What a new favourite gets: each setting's value that this X8 could be set to now. */
+        function settableValues() {
+            const kept = {};
+            Object.keys(N).forEach(function (key) {
+                if (values[N[key]] !== undefined && settable(N[key], values[N[key]])) kept[N[key]] = values[N[key]];
+            });
+            return kept;
+        }
+
+        function plainButton(text, className) {
+            const node = make('button', className || 'plain', text);
+            node.type = 'button';
+            return node;
+        }
+        function nameField() {
+            const input = make('input');
+            input.type = 'text';
+            input.maxLength = window.X8Favourites.NAME_LENGTH;
+            input.autocomplete = 'off';
+            input.setAttribute('aria-label', TEXT.favouriteName);
+            return input;
+        }
+        /* Enter in a name field presses its Save, and Escape its Cancel. */
+        function nameKeys(input, saveButton, cancelButton) {
+            input.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') saveButton.click();
+                else if (event.key === 'Escape') cancelButton.click();
+            });
+        }
+
+        const favouriteBlock = make('div', 'favourites');
+        const emptyHint = make('p', 'hint', TEXT.favouritesEmpty);
+        const favouriteList = make('ul', 'file-list');
+        const saveOpen = plainButton(TEXT.saveAs);
+        const saveForm = make('div', 'favourite-form');
+        const saveInput = nameField();
+        const saveButton = plainButton(TEXT.save);
+        const saveCancel = plainButton(TEXT.cancel);
+        saveForm.append(saveInput, saveButton, saveCancel);
+        nameKeys(saveInput, saveButton, saveCancel);
+        const renameInput = nameField();
+        const renameSave = plainButton(TEXT.saveName);
+        const renameCancel = plainButton(TEXT.cancel);
+        nameKeys(renameInput, renameSave, renameCancel);
+        const favouriteStatus = make('div', 'favourite-status');
+        const favouriteLine = make('p');
+        favouriteLine.setAttribute('role', 'status');
+        const undoButton = plainButton(TEXT.undo);
+        favouriteStatus.append(favouriteLine, undoButton);
+        favouriteBlock.append(make('p', 'setting-name', TEXT.favourites), emptyHint, favouriteList, saveOpen, saveForm, favouriteStatus);
+        container.append(favouriteBlock);
+
+        /* The line under the list: what the last press did, with Undo when `action` is given. */
+        function sayFavourite(text, isError, action) {
+            setText(favouriteLine, text);
+            favouriteLine.classList.toggle('error', Boolean(isError));
+            undo = action || null;
+            favouriteStatus.hidden = text === '';
+            undoButton.hidden = undo === null;
+        }
+        undoButton.addEventListener('click', function () {
+            const action = undo;
+            if (action) action();
+        });
+
+        /* Sets each of `targets` ({ number, to }) in turn, each after the X8 has answered the
+           one before. `progress(at, total)` is called before each. Gives null when the
+           connection ended, and otherwise { changed, kept, failed }: how many settings now
+           have the value asked for, the numbers of those that the X8 answered and left at
+           another value, and the setting that got no answer or was refused, with the answer. */
+        async function setEach(targets, progress) {
+            const mine = session;
+            const result = { changed: 0, kept: [], failed: null };
+            for (let i = 0; i < targets.length; i += 1) {
+                const target = targets[i];
+                progress(i + 1, targets.length);
+                const answer = await new Promise(function (resolve) { ask(target.number, target.to, resolve); });
+                if (mine !== session) return null;
+                if (answer === null || answer.type === 'refused') {
+                    result.failed = { number: target.number, answer: answer };
+                    break;
+                }
+                /* The values come in the packet before the answer. An answer to an earlier
+                   request for the settings can come first, so the value gets a moment. */
+                for (let waited = 0; waited < 600 && values[target.number] !== target.to; waited += 50) {
+                    await delay(50);
+                    if (mine !== session) return null;
+                }
+                if (values[target.number] === target.to) result.changed += 1;
+                else result.kept.push(target.number);
+            }
+            return result;
+        }
+        const whyFailed = function (failed) { return failed.answer === null ? TEXT.whySilent : TEXT.whyRefused(failed.answer.reason); };
+
+        async function applyFavourite(favourite) {
+            if (!usable()) return;
+            const plan = window.X8Favourites.changes(favourite.values, values, settable);
+            if (plan.changes.length === 0) return;
+            const before = Object.assign({}, values);
+            applying = favourite.id;
+            sayFavourite(TEXT.applying(favourite.name, 1, plan.changes.length));
+            draw();
+            const result = await setEach(plan.changes, function (at, total) { sayFavourite(TEXT.applying(favourite.name, at, total)); });
+            if (result === null) return;
+            applying = null;
+            /* Undo sets the old values of the settings that Apply asked for, and of the two
+               tunings, which the X8 moves by itself when Lowest bat call goes up. */
+            const numbers = plan.changes.map(function (change) { return change.number; }).concat([N.HET_TUNING, N.COMB_TUNING]);
+            const undoApply = async function () {
+                if (!usable()) return;
+                const targets = numbers.filter(function (number, i) {
+                    return numbers.indexOf(number) === i && values[number] !== before[number] && settable(number, before[number]);
+                }).sort(function (a, b) { return a - b; }).map(function (number) { return { number: number, to: before[number] }; });
+                applying = favourite.id;
+                sayFavourite(TEXT.undoing(1, Math.max(1, targets.length)));
+                draw();
+                const back = await setEach(targets, function (at, total) { sayFavourite(TEXT.undoing(at, total)); });
+                if (back === null) return;
+                applying = null;
+                if (back.failed) sayFavourite(TEXT.stopped(TEXT.undo, settingName(back.failed.number), whyFailed(back.failed), back.changed, targets.length), true, undoApply);
+                else if (back.kept.length > 0) sayFavourite(TEXT.undoKept(back.kept.map(settingName)), true);
+                else sayFavourite(TEXT.undone);
+                draw();
+            };
+            const total = plan.changes.length;
+            const some = result.changed > 0 || result.kept.length > 0 ? undoApply : null;
+            if (result.failed) sayFavourite(TEXT.stopped(TEXT.apply, settingName(result.failed.number), whyFailed(result.failed), result.changed, total), true, some);
+            else if (result.kept.length > 0) sayFavourite(TEXT.appliedKept(favourite.name, result.changed, total, result.kept.map(settingName)), true, some);
+            else sayFavourite(TEXT.applied(favourite.name, result.changed), false, some);
+            draw();
+        }
+
+        /* The open favourite's panel: the changes, then Apply, Rename and Delete, or the name's
+           field while it is renamed. */
+        function buildPanel(favourite) {
+            const node = make('div', 'favourite-panel');
+            const table = make('table', 'favourite-changes');
+            const head = make('tr');
+            TEXT.changeColumns.forEach(function (column) {
+                const cell = make('th', '', column);
+                cell.scope = 'col';
+                head.append(cell);
+            });
+            const body = make('tbody');
+            const top = make('thead');
+            top.append(head);
+            table.append(top, body);
+            const same = make('p', 'hint', TEXT.same);
+            const skipped = make('p', 'hint');
+            const actions = make('div', 'favourite-actions');
+            let apply = null;
+            if (renaming) {
+                renameInput.value = favourite.name;
+                actions.append(renameInput, renameSave, renameCancel);
+            } else {
+                apply = plainButton(TEXT.apply, 'link-button primary');
+                apply.addEventListener('click', function () { applyFavourite(favourite); });
+                const rename = plainButton(TEXT.rename);
+                rename.addEventListener('click', function () {
+                    renaming = true;
+                    sayFavourite('');
+                    rebuild();
+                    renameInput.focus();
+                    renameInput.select();
+                });
+                const remove = plainButton(TEXT.remove);
+                remove.addEventListener('click', function () {
+                    const snapshot = favourites.snapshot();
+                    openId = null;
+                    favourites.remove(favourite.id);
+                    sayFavourite(TEXT.deleted(favourite.name), false, function () {
+                        favourites.restore(snapshot);
+                        sayFavourite(TEXT.restored(favourite.name));
+                    });
+                });
+                actions.append(apply, rename, remove);
+            }
+            node.append(table, same, skipped, actions);
+            return { node: node, table: table, body: body, same: same, skipped: skipped, apply: apply, shown: null };
+        }
+
+        /* Draws the list again: after the list changes, and when a favourite is opened or
+           closed. The X8's regular answers only update the rows in place (drawFavourites),
+           so a name that is being typed stays as it is. */
+        function rebuild() {
+            if (openId !== null && favourites.find(openId) === null) openId = null;
+            rows = favourites.list().map(function (favourite) {
+                const item = make('li');
+                const button = make('button', 'file-name');
+                button.type = 'button';
+                const state = make('small');
+                button.append(make('span', '', favourite.name), state);
+                button.setAttribute('aria-expanded', String(openId === favourite.id));
+                button.addEventListener('click', function () {
+                    openId = openId === favourite.id ? null : favourite.id;
+                    renaming = false;
+                    rebuild();
+                });
+                item.append(button);
+                const panel = openId === favourite.id ? buildPanel(favourite) : null;
+                if (panel) item.append(panel.node);
+                return { favourite: favourite, item: item, button: button, state: state, panel: panel };
+            });
+            favouriteList.replaceChildren.apply(favouriteList, rows.map(function (row) { return row.item; }));
+            drawFavourites();
+        }
+
+        function drawFavourites() {
+            const ready = known();
+            emptyHint.hidden = rows.length > 0;
+            favouriteList.hidden = rows.length === 0;
+            saveOpen.hidden = naming;
+            saveOpen.disabled = !ready || applying !== null;
+            saveForm.hidden = !naming;
+            saveButton.disabled = !ready;
+            undoButton.disabled = applying !== null;
+            rows.forEach(function (row) {
+                const plan = ready ? window.X8Favourites.changes(row.favourite.values, values, settable) : null;
+                const inUse = plan !== null && plan.changes.length === 0;
+                setText(row.state, plan === null ? '' : inUse ? TEXT.inUse : TEXT.changeCount(plan.changes.length));
+                row.button.classList.toggle('in-use', inUse);
+                row.button.disabled = applying !== null;
+                const panel = row.panel;
+                if (panel === null) return;
+                const lines = plan === null ? [] : plan.changes.map(function (change) {
+                    return [settingName(change.number), valueText(change.number, change.from), valueText(change.number, change.to)];
+                });
+                const shown = JSON.stringify(lines);
+                if (shown !== panel.shown) {
+                    panel.shown = shown;
+                    panel.body.replaceChildren.apply(panel.body, lines.map(function (line) {
+                        const tr = make('tr');
+                        const name = make('th', '', line[0]);
+                        name.scope = 'row';
+                        tr.append(name, make('td', '', line[1]), make('td', '', line[2]));
+                        return tr;
+                    }));
+                }
+                panel.table.hidden = lines.length === 0;
+                panel.same.hidden = !inUse;
+                panel.skipped.hidden = plan === null || plan.skipped.length === 0;
+                setText(panel.skipped, plan === null || plan.skipped.length === 0 ? '' : TEXT.skipped(plan.skipped.length));
+                if (panel.apply) panel.apply.disabled = !usable() || lines.length === 0;
+            });
+        }
+        draws.push(drawFavourites);
+
+        saveOpen.addEventListener('click', function () {
+            naming = true;
+            sayFavourite('');
+            saveInput.value = favourites.freeName();
+            drawFavourites();
+            saveInput.focus();
+            saveInput.select();
+        });
+        saveCancel.addEventListener('click', function () {
+            naming = false;
+            sayFavourite('');
+            drawFavourites();
+        });
+        saveButton.addEventListener('click', function () {
+            if (!known()) return;
+            const snapshot = favourites.snapshot();
+            const result = favourites.save(saveInput.value, settableValues());
+            if (result === null) {
+                sayFavourite(TEXT.nameNeeded, true);
+                return;
+            }
+            naming = false;
+            const name = result.favourite.name;
+            sayFavourite(result.replaced ? TEXT.replaced(name) : TEXT.saved(name), false, !result.replaced ? null : function () {
+                favourites.restore(snapshot);
+                sayFavourite(TEXT.restoredEarlier(name));
+            });
+            drawFavourites();
+        });
+        renameCancel.addEventListener('click', function () {
+            renaming = false;
+            sayFavourite('');
+            rebuild();
+        });
+        renameSave.addEventListener('click', function () {
+            const typed = renameInput.value.trim();
+            if (!favourites.rename(openId, typed)) {
+                sayFavourite(typed === '' ? TEXT.nameNeeded : TEXT.nameTaken(typed), true);
+                return;
+            }
+            renaming = false;
+            sayFavourite('');
+            rebuild();
+        });
+        favourites.onChange(rebuild);
+        sayFavourite('');
+        rebuild();
+
         const groups = {};
         Object.keys(SWITCHES).forEach(function (page) {
             const group = groups[page] = make('details', 'menu');
@@ -418,7 +810,10 @@
                 group.append.apply(group, choice(N.LOWEST_BAT_CALL, TEXT.lowest, B.LOWEST_BAT_CALLS.map(String), TEXT.lowestHelp));
                 group.append(make('p', 'setting-name', TEXT.mark));
             }
-            SWITCHES[page].forEach(function (row) { group.append.apply(group, switchRow.apply(null, row)); });
+            SWITCHES[page].forEach(function (row) {
+                group.append.apply(group, switchRow.apply(null, row));
+                if (page === 'Detect') tableNames[row[0]] = TEXT.markNamed(row[1]);
+            });
             container.append(group);
         });
 
@@ -687,8 +1082,15 @@
             values = null;
             offered = null;
             status = null;
+            /* Whoever waits for an answer to a change gets none. */
+            const waiting = queue.concat(sent === null ? [] : [sent]);
             queue = [];
             sent = null;
+            waiting.forEach(function (change) { if (change[2]) change[2](null); });
+            if (applying !== null) {
+                applying = null;
+                sayFavourite('');
+            }
             running = false;
             following = false;
             readingLog = false;

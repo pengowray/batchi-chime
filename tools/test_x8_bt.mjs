@@ -1211,3 +1211,28 @@ test('B317, with the fake X8: FakeX8.lowGain shows in the next status reply, and
         assert.deepEqual(B.lowGainInputs(status), []);
     });
 });
+
+test('which bat settings an X8 can be set to: not Remote code, not a switch or a Listen to choice it does not offer, and byte 12 by build', () => {
+    const N = B.BAT_SETTING;
+    // Every switch but Mono and Longer PRE REC, with the older COMB; Listen to offers choices 0 to 3.
+    const older = { switches: 0x7ffff, listen: [0, 1, 2, 3] };
+    assert.equal(B.batSettingSettable(N.SPEAKER, 1, older, 305), true);
+    assert.equal(B.batSettingSettable(N.REMOTE_CODE, 1, older, 305), false);
+    assert.equal(B.batSettingSettable(N.MONO, 1, older, 305), false);
+    assert.equal(B.batSettingSettable(N.LISTEN_TO, 3, older, 305), true);
+    assert.equal(B.batSettingSettable(N.LISTEN_TO, 4, older, 305), false);
+    assert.equal(B.batSettingSettable(N.COMB_TUNING, 20, older, 305), true);
+    assert.equal(B.batSettingSettable(N.PITCH_FACTOR, 2, older, 305), false);
+    assert.equal(B.batSettingSettable(N.HET_TUNING, 450, older, 305), true);
+    // B316: the PITCH factor, and no COMB tuning, with or without the Older COMB switch.
+    const newer = { switches: 0x1fffff & ~(1 << N.OLDER_COMB), listen: [0, 1, 2, 3, 4, 5] };
+    assert.equal(B.batSettingSettable(N.PITCH_FACTOR, 2, newer, 316), true);
+    assert.equal(B.batSettingSettable(N.COMB_TUNING, 20, newer, 316), false);
+    assert.equal(B.batSettingSettable(N.COMB_TUNING, 20, older, 316), false);
+    assert.equal(B.batSettingSettable(N.OLDER_COMB, 1, newer, 316), false);
+    assert.equal(B.batSettingSettable(N.MONO, 1, newer, 316), true);
+    // A number that is no setting, and before the X8 has said what it offers.
+    assert.equal(B.batSettingSettable(40, 1, newer, 316), false);
+    assert.equal(B.batSettingSettable(21, 1, newer, 316), false);
+    assert.equal(B.batSettingSettable(N.SPEAKER, 1, null, 316), false);
+});

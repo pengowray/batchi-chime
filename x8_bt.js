@@ -669,6 +669,23 @@
         return asker;
     }
 
+    /* Whether an X8 can be set to `value` for the bat setting `number` now, for applying a
+       saved set of settings. `offered` is the X8's 'bat-offered' packet and `build` its bat
+       firmware's build. Not the Remote code switch, which only the X8 itself changes; not
+       a switch that the X8 does not offer; not a choice of Listen to that the inputs in
+       use do not give. Byte 12 of the settings is the PITCH factor from PITCH_FACTOR_BUILD
+       and was the COMB tuning while the X8 had the Older COMB switch, so each of those two
+       can be set only on a build that has it. */
+    function batSettingSettable(number, value, offered, build) {
+        const N = BAT_SETTING;
+        if (!offered || number === N.REMOTE_CODE) return false;
+        if (number < 32) return number < SWITCH_COUNT && (offered.switches >>> number & 1) === 1;
+        if (number === N.LISTEN_TO) return offered.listen.indexOf(value) >= 0;
+        if (number === N.COMB_TUNING) return build < PITCH_FACTOR_BUILD && (offered.switches >>> N.OLDER_COMB & 1) === 1;
+        if (number === N.PITCH_FACTOR) return build >= PITCH_FACTOR_BUILD;
+        return [N.LOWEST_BAT_CALL, N.AUTO_VOLUME, N.HET_TUNING, N.FD_DIVISION, N.TE_FACTOR].indexOf(number) >= 0;
+    }
+
     /* The numbers of the inputs (3 to 6) that this 'bat-status' says have been on their
        low-gain path since the status before it. An input counts only while it has two gain
        paths. Empty for no status and for a build before GAIN_PATH_BUILD. */
@@ -1370,7 +1387,7 @@
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
-        PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS,
+        PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS, batSettingSettable: batSettingSettable,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
         GAIN_PATH_BUILD: GAIN_PATH_BUILD, lowGainInputs: lowGainInputs,
