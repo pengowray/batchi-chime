@@ -281,6 +281,12 @@
         const meters = [];
         /* The bars that get AUTO REC's two lines: each input's, here and in the bar that stays in view. */
         const markTracks = [];
+        /* Inputs and tracks come in pairs, 1 and 2, 3 and 4, 5 and 6, as the X8 pairs them for
+           stereo. setup.css has a narrow empty column between two pairs, so this is the grid
+           column of input or track `n` (1 to 6), counting the column of row names as 1. */
+        function meterColumn(n) {
+            return String(n + 1 + Math.floor((n - 1) / 2));
+        }
         /* Above the bars: the number of the input or track that each column is. */
         (function () {
             const corner = document.createElement('span');
@@ -290,6 +296,7 @@
                 const number = document.createElement('span');
                 number.className = 'meter-number';
                 number.textContent = String(i);
+                number.style.gridColumn = meterColumn(i);
                 element('bt-meters').append(number);
             }
         }());
@@ -301,6 +308,7 @@
             for (let i = 0; i < 6; i += 1) {
                 const cell = document.createElement('span');
                 cell.className = 'meter';
+                cell.style.gridColumn = meterColumn(i + 1);
                 const over = document.createElement('span');
                 over.className = 'over';
                 const track = document.createElement('span');
@@ -333,6 +341,8 @@
         element('bt-mini-meters').append(gainNote);
         for (let i = 0; i < 6; i += 1) {
             const track = document.createElement('span');
+            /* A wider gap before inputs 3 and 5, so the bars read as three pairs. */
+            if (i === 2 || i === 4) track.className = 'pair-start';
             const bar = document.createElement('i');
             track.append(bar);
             element('bt-mini-meters').append(track);
