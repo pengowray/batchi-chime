@@ -17,7 +17,8 @@
 
    The newest columns are drawn a second time, in a thin strip in the bar that stays in view
    while the tab scrolls, so a call shows from anywhere on the page. The strip has no axis:
-   a press on it goes to the waterfall (x8_bt_tab.js).
+   a press on it goes to the waterfall (x8_bt_tab.js). At its left end it names its frequency
+   range, and a line marks 0 Hz, so a strip with no sound in it reads as a quiet plot.
 
    x8_bt_tab.js calls X8BluetoothBats.setUp once. */
 (function () {
@@ -53,6 +54,10 @@
         quiet: 'quiet',
         loud: 'loud',
         rightEdge: 'now',
+        /* At the left end of the strip in the bar: the strip's frequency range, or the
+           strip's name before the X8 has sent any of the waterfall. */
+        stripRange: function (topHz) { return '0 to ' + Math.round(topHz / 1000) + ' kHz'; },
+        stripWaiting: 'Waterfall',
         under: function (hz, seconds) { return TEXT.kilohertz(hz) + ', ' + seconds.toFixed(1) + ' s ago'; }
     };
 
@@ -269,9 +274,29 @@
             context.setTransform(ratio, 0, 0, ratio, 0, 0);
             context.clearRect(0, 0, width, STRIP_HEIGHT);
             const shown = Math.min(width, columns.length);
-            if (!layout || shown === 0) return;
-            context.imageSmoothingEnabled = false;
-            context.drawImage(rasterOf(shown), 0, 0, shown, layout.rows, width - shown, 0, shown, STRIP_HEIGHT);
+            if (layout && shown > 0) {
+                context.imageSmoothingEnabled = false;
+                context.drawImage(rasterOf(shown), 0, 0, shown, layout.rows, width - shown, 0, shown, STRIP_HEIGHT);
+            }
+            /* The line at 0 Hz and the range's label are drawn with or without sound, so the
+               strip looks the same kind of thing when it is quiet. The label has the panel
+               colour behind it, so a call that passes under it does not hide it. */
+            const style = getComputedStyle(stripCanvas);
+            context.fillStyle = style.getPropertyValue('--line').trim();
+            context.globalAlpha = 0.6;
+            context.fillRect(0, STRIP_HEIGHT - 1, width, 1);
+            context.globalAlpha = 1;
+            const label = layout ? TEXT.stripRange(layout.topHz) : TEXT.stripWaiting;
+            context.font = '11px ' + style.fontFamily;
+            context.textAlign = 'left';
+            context.textBaseline = 'middle';
+            const labelWidth = Math.ceil(context.measureText(label).width);
+            context.fillStyle = style.getPropertyValue('--panel').trim();
+            context.globalAlpha = 0.85;
+            context.fillRect(0, 4, labelWidth + 10, STRIP_HEIGHT - 9);
+            context.globalAlpha = 1;
+            context.fillStyle = style.getPropertyValue('--muted').trim();
+            context.fillText(label, 5, STRIP_HEIGHT / 2);
         }
 
         function plotWidth() {

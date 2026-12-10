@@ -242,6 +242,18 @@
         const meters = [];
         /* The bars that get AUTO REC's two lines: each input's, here and in the bar that stays in view. */
         const markTracks = [];
+        /* Above the bars: the number of the input or track that each column is. */
+        (function () {
+            const corner = document.createElement('span');
+            corner.className = 'meter-row';
+            element('bt-meters').append(corner);
+            for (let i = 1; i <= 6; i += 1) {
+                const number = document.createElement('span');
+                number.className = 'meter-number';
+                number.textContent = String(i);
+                element('bt-meters').append(number);
+            }
+        }());
         TEXT.levelRows.forEach(function (label, row) {
             const name = document.createElement('span');
             name.className = 'meter-row';

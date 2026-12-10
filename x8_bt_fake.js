@@ -108,6 +108,8 @@
         logDelayMs: 0,
         /* What the page asked the X8 to send, each time: 1 detections, 2 the waterfall. */
         streamAsked: [],
+        /* True: the waterfall's columns are all at level 0, as with no sound at all. */
+        quietWaterfall: false,
         /* Columns of the waterfall to lose, once. */
         dropColumns: 0,
         /* The file made current from the browser, and the names of deleted files. */
@@ -1023,6 +1025,10 @@
         let calls = 0;
         function waterfallColumn() {
             const column = new Array(ROWS).fill(0);
+            if (fake.quietWaterfall) {
+                tick += 1;
+                return column;
+            }
             const rowOf = function (khz) { return Math.round((1 - khz * 10 / TOP) * (ROWS - 1)); };
             for (let i = 0; i < 3; i += 1) column[Math.floor(Math.random() * ROWS)] = Math.floor(Math.random() * 30);
             column[rowOf(22)] = 60;
@@ -1066,7 +1072,7 @@
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
            screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
-           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen. FakeX8.give()
+           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall. FakeX8.give()
            presses the button that gives the Remote code. */
         fake.drop = close;
         fake.press = function (number) {

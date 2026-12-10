@@ -203,11 +203,17 @@ h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 .mode-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 /* Stop, Standby and Record: where the recorder is now is the marked one. Standby is left out when the
    X8's REC PAUSE is off, because the X8 then has no standby. */
-.recorder-buttons { display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; }
-.recorder-buttons .command { flex: 1; min-width: 0; }
+/* Each of the three has a column of its own, and Record is always in the third, so Stop and
+   Record keep their place and width when Standby comes or goes. Ticking PRE REC turns REC
+   PAUSE on, which brings Standby in: without the columns, Record moved away from the finger. */
+.recorder-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 8px; margin: 8px 0 16px; }
+.recorder-buttons #bt-stop { grid-column: 1; }
+.recorder-buttons #bt-standby { grid-column: 2; }
+.recorder-buttons #bt-start { grid-column: 3; }
+.recorder-buttons .check { grid-column: 4; }
 /* TASCAM's PRE REC beside Record, so a take can be started with or without it from here. It
    is the same setting as PRE REC in REC SETTINGS. */
-.recorder-buttons .check { flex: none; white-space: nowrap; }
+.recorder-buttons .check { white-space: nowrap; }
 .recorder-buttons + .setting-note { margin: -8px 0 16px; }
 .mode-buttons + .status { margin-top: 8px; }
 
@@ -265,7 +271,9 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .transport [data-state="recording"] { color: var(--rec); }
 /* The state, the input levels and the take's time stay in view while the tab scrolls, so a take
    that is still recording shows from anywhere on the page. */
-.state-bar { position: sticky; top: 0; z-index: 2; margin: 0 -4px 8px; padding: 6px 4px; background: var(--bg); }
+/* The line under the bar is its lower edge, so the bar reads as apart from the page that scrolls
+   under it. */
+.state-bar { position: sticky; top: 0; z-index: 2; margin: 0 -4px 12px; padding: 6px 4px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .state-bar .transport { margin: 0; }
 /* Each item of the bar is a button that goes to its section of the tab: the state and the time to
    X8 buttons, the levels to Levels, the app, file and battery to the list they are in, the strip
@@ -327,11 +335,13 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 
 /* 12 levels, each 0 to 99 on one scale, with its number under the bar because a phone has
-   no hover: inputs 1 to 6, then tracks 1 to 6.
+   no hover: inputs 1 to 6, then tracks 1 to 6. The heading names the scale, and a row above
+   the bars numbers the inputs and tracks. The X8 does not send the levels in dB.
    OVER has a reserved line above each bar, so nothing moves when it comes and goes; it is
    red with the word, not red alone. */
 .meters { display: grid; grid-template-columns: 3.5rem repeat(6, 1fr); gap: 6px 4px; align-items: end; margin: 0 0 20px; }
 .meter-row { align-self: center; color: var(--muted); font-size: 13px; }
+.meter-number { color: var(--muted); font-size: 13px; text-align: center; }
 .meter { display: flex; flex-direction: column; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .meter .over { width: 100%; height: 14px; text-align: center; color: var(--rec); font-size: 10px; font-weight: 600; line-height: 14px; white-space: nowrap; }
 /* The same line in a 32-bit float file: a fact, not a warning, so it is not red. */

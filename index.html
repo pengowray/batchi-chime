@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=37">
+<link rel="stylesheet" href="setup.css?v=38">
 </head>
 <body>
 <main>
@@ -220,7 +220,7 @@
           <dt>Recording time left</dt><dd id="bt-remaining"></dd>
           <dt>Battery</dt><dd id="bt-battery"><svg id="bt-battery-icon" viewBox="0 0 34 16" width="34" height="16" role="img" hidden><rect x="1" y="1" width="28" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="30.5" y="5" width="2.5" height="6" rx="1" fill="currentColor"/><rect id="bt-battery-fill" x="3" y="3" width="0" height="10" rx="1" fill="currentColor"/></svg><span id="bt-battery-text"></span></dd>
         </dl>
-        <h3 id="bt-levels-label">Levels</h3>
+        <h3 class="with-value" id="bt-levels-label">Levels <span>X8 meter level, 0 to 99</span></h3>
         <div class="meters" id="bt-meters" role="group" aria-labelledby="bt-levels-label"></div>
         <p class="meter-key" id="bt-auto-rec-key" hidden><span>AUTO REC</span><span><i class="mark start"></i>START LEVEL <span id="bt-auto-rec-start"></span></span><span><i class="mark end"></i>END LEVEL <span id="bt-auto-rec-end"></span></span></p>
 
@@ -370,10 +370,10 @@
 <script src="x8_bt.js?v=32"></script>
 <script src="x8_bt_settings.js?v=98"></script>
 <script src="x8_bt_files.js?v=4"></script>
-<script src="x8_bt_bats.js?v=3"></script>
+<script src="x8_bt_bats.js?v=4"></script>
 <script src="x8_bt_bat_settings.js?v=8"></script>
 <script src="x8_bt_screen.js?v=4"></script>
-<script src="x8_bt_tab.js?v=34"></script>
+<script src="x8_bt_tab.js?v=35"></script>
 <script src="setup.js?v=21"></script>
 </body>
 </html>
