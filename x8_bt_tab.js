@@ -279,11 +279,6 @@
 
         /* The level meters, built once and updated in place. */
         const meters = [];
-        /* Gives an element the colour of input 1 to 6 as --input, for setup.css: the input's
-           small bar, its cell in the Inputs row, and its column number. */
-        function colourOfInput(target, input) {
-            target.style.setProperty('--input', 'var(--input-' + input + ')');
-        }
         /* The bars that get AUTO REC's two lines: each input's, here and in the bar that stays in view. */
         const markTracks = [];
         /* Above the bars: the number of the input or track that each column is. */
@@ -295,7 +290,6 @@
                 const number = document.createElement('span');
                 number.className = 'meter-number';
                 number.textContent = String(i);
-                colourOfInput(number, i);
                 element('bt-meters').append(number);
             }
         }());
@@ -320,10 +314,7 @@
                 /* Under an input's number: a line kept for the words low gain. */
                 const path = document.createElement('span');
                 path.className = 'path';
-                if (row === 0) {
-                    cell.append(path);
-                    colourOfInput(cell, i + 1);
-                }
+                if (row === 0) cell.append(path);
                 element('bt-meters').append(cell);
                 meters[row * 6 + i] = { cell: cell, over: over, bar: bar, value: value, path: path };
                 if (row === 0) markTracks.push(track);
@@ -344,7 +335,6 @@
             const track = document.createElement('span');
             const bar = document.createElement('i');
             track.append(bar);
-            colourOfInput(track, i + 1);
             element('bt-mini-meters').append(track);
             miniMeters.push({ track: track, bar: bar });
             markTracks.push(track);
@@ -406,8 +396,8 @@
 
         /* Inputs 3 to 6 each have a high-gain and a low-gain path, and the X8 goes to the
            low-gain path on loud sound. An input that the latest bat status (B317) says has
-           been on low gain gets stripes on its bar and the words low gain, here and in the
-           bar that stays in view. During a CPU test no status is asked for, so
+           been on low gain gets a bar in a second colour and the words low gain, here and
+           in the bar that stays in view. During a CPU test no status is asked for, so
            nothing is marked then. */
         function showLowGain() {
             const inputs = bat === 'present' && !batSettings.testing() ? B.lowGainInputs(batStatus) : [];
