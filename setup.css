@@ -598,3 +598,11 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .favourite-status p { flex: 1 1 12rem; margin: 0; }
 .favourite-status p.error { color: var(--rec); font-weight: 600; }
 .favourite-status .plain { margin: 0; }
+
+/* Power off the X8, the last thing on the X8 Bluetooth tab: a rare press, so it is an outlined
+   button far from Record. The question takes the button's place, with what is lost, and its
+   Power off is red like Delete's, as a press that cannot be taken back from here. */
+.power-off { margin: 20px 0 16px; }
+.power-off > .plain { margin: 0 0 8px; }
+.power-off .hint { margin: 0 0 8px; }
+.file-confirm p { flex: 1 1 100%; margin: 0; }

@@ -1236,3 +1236,76 @@ test('which bat settings an X8 can be set to: not Remote code, not a switch or a
     assert.equal(B.batSettingSettable(21, 1, newer, 316), false);
     assert.equal(B.batSettingSettable(N.SPEAKER, 1, null, 316), false);
 });
+
+test('B317: the power-off request has 1 at offset 6, and its answer says whether the X8 was told to power off', () => {
+    assert.equal(B.POWER_OFF_BUILD, 317);
+    assert.equal(hex(B.powerOff()), '44 52 30 41 42 50 01 00 00 00 00 00 00 00');
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 50 01 00 00 00 00 00 00 00')), { type: 'bat-power-off', accepted: true });
+    assert.deepEqual(B.parse(bytes('44 52 30 20 42 50 00 00 00 00 00 00 00 00')), { type: 'bat-power-off', accepted: false });
+    const refused = B.parse(B.powerOff().map((b, i) => i === 3 ? 0xa5 : b));
+    assert.equal(refused.type, 'refused');
+    assert.equal(refused.number, B.BAT.POWER_OFF);
+});
+
+// With the fake X8 of ?fake-x8=locked: unlocks the connection with the fake's code.
+async function unlockFake(link, packets) {
+    await link.send(B.batUnlock('493817', Math.round(Date.now() / 1000) + 5, 0));
+    assert.ok(await until(() => packets.some((packet) => packet.type === 'bat-unlock' && packet.result === B.UNLOCK.UNLOCKED), 1000));
+}
+const answersTo = (packets, number) => packets.filter((packet) => packet.type === 'bat-power-off' || (packet.type === 'refused' && packet.number === number));
+
+test('B317, with the fake X8: power off is answered with 1 and the link drops; busy is answered with 0 and the link stays', async () => {
+    await withFakeX8('?fake-x8=locked&fake-x8-build=317', async ({ fake, link, packets }) => {
+        fake.powerOffMs = 100;
+        // While the connection is locked the X8 does not read the request.
+        await link.send(B.powerOff());
+        await wait(150);
+        assert.deepEqual(answersTo(packets, B.BAT.POWER_OFF), []);
+        assert.equal(fake.powerOffAsks, 0);
+        await unlockFake(link, packets);
+
+        fake.powerOffBusy = 1;
+        await link.send(B.powerOff());
+        assert.ok(await until(() => answersTo(packets, B.BAT.POWER_OFF).length === 1, 1000));
+        assert.deepEqual(answersTo(packets, B.BAT.POWER_OFF)[0], { type: 'bat-power-off', accepted: false });
+        await wait(250);
+        assert.equal(fake.poweredOff, false);
+        await link.send(B.batStatus());
+
+        await link.send(B.powerOff());
+        assert.ok(await until(() => answersTo(packets, B.BAT.POWER_OFF).length === 2, 1000));
+        assert.deepEqual(answersTo(packets, B.BAT.POWER_OFF)[1], { type: 'bat-power-off', accepted: true });
+        assert.equal(fake.poweredOff, true);
+        await wait(250);
+        await assert.rejects(link.send(B.batStatus()), /disconnected/);
+        assert.equal(fake.powerOffAsks, 2);
+        // A fake that is off cannot be connected to.
+        await assert.rejects(B.connect({ packet: () => {}, disconnected: () => {} }, { credits: true, deviceId: null }));
+    });
+});
+
+test('B317, with the fake X8: power off is refused as unknown with the Remote code switch off, before B317, and as a get or another value', async () => {
+    const refusedOnce = async (link, packets, request) => {
+        packets.length = 0;
+        await link.send(request);
+        assert.ok(await until(() => answersTo(packets, B.BAT.POWER_OFF).length === 1, 1000));
+        assert.equal(answersTo(packets, B.BAT.POWER_OFF)[0].type, 'refused');
+        assert.equal(answersTo(packets, B.BAT.POWER_OFF)[0].reason, 'unknown');
+    };
+    await withFakeX8('?fake-x8&fake-x8-build=317', async ({ fake, link, packets }) => {
+        await refusedOnce(link, packets, B.powerOff());
+        assert.equal(fake.poweredOff, false);
+    });
+    await withFakeX8('?fake-x8=locked&fake-x8-build=316', async ({ fake, link, packets }) => {
+        await unlockFake(link, packets);
+        await refusedOnce(link, packets, B.powerOff());
+        assert.equal(fake.poweredOff, false);
+    });
+    await withFakeX8('?fake-x8=locked&fake-x8-build=317', async ({ fake, link, packets }) => {
+        await unlockFake(link, packets);
+        await refusedOnce(link, packets, B.powerOff().map((b, i) => i === 6 ? 2 : b));
+        await refusedOnce(link, packets, B.powerOff().map((b, i) => i === 3 ? B.KIND.GET : b));
+        assert.equal(fake.poweredOff, false);
+        assert.equal(fake.powerOffAsks, 0);
+    });
+});

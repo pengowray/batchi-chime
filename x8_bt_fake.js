@@ -5,7 +5,8 @@
 
      ?fake-x8              an X8 with bat firmware B315 (&fake-x8-build=305 for an earlier build,
                            &fake-x8-build=316 for one whose volume can be muted,
-                           &fake-x8-build=317 for one that reports low gain)
+                           &fake-x8-build=317 for one that reports low gain, and that
+                           powers off when asked with ?fake-x8=locked)
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -115,6 +116,17 @@
            so until a test clears the bit. FakeX8.lowGain = 1 puts input 3 on low gain. */
         gainPaths: 0x3,
         lowGain: 0,
+        /* Power off (B317, with the Remote code switch on). The fake answers that it was told
+           to power off, drops the link `powerOffMs` later, and is then off: `poweredOff` is
+           true, and nothing connects to it until a test sets that to false.
+           `powerOffBusy`: how many of the next requests get the answer 0, for busy.
+           `powerOffStays`: true for an X8 that says it was told to power off and stays on.
+           `powerOffAsks` counts the requests the fake answered. */
+        poweredOff: false,
+        powerOffMs: 1500,
+        powerOffBusy: 0,
+        powerOffStays: false,
+        powerOffAsks: 0,
         /* True: the waterfall's columns are all at level 0, as with no sound at all. */
         quietWaterfall: false,
         /* Columns of the waterfall to lose, once. */
@@ -291,7 +303,7 @@
                 fake.log.push('connect ' + id);
                 return new Promise(function (resolve, reject) {
                     setTimeout(function () {
-                        if (fake.connectError === 'NetworkError' || fake.outOfRange || !fake.hasAdapter || (fake.needsAdvertisement && !advertised)) {
+                        if (fake.connectError === 'NetworkError' || fake.outOfRange || fake.poweredOff || !fake.hasAdapter || (fake.needsAdvertisement && !advertised)) {
                             reject(failure('NetworkError', 'GATT Server is disconnected.'));
                             return;
                         }
@@ -306,7 +318,7 @@
         device.watchAdvertisements = function () {
             fake.log.push('watchAdvertisements');
             setTimeout(function () {
-                if (fake.outOfRange || !fake.hasAdapter) return;
+                if (fake.outOfRange || fake.poweredOff || !fake.hasAdapter) return;
                 advertised = true;
                 device.dispatchEvent(new Event('advertisementreceived'));
             }, 300);
@@ -631,7 +643,7 @@
                 fake.keepAliveAnswers += 1;
             } else if (classByte === B.CLASS.PAYLOAD && bytes[4] === B.PAYLOAD.FILE_NAME) {
                 sendFileName();
-            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.CODE_ASK) {
+            } else if (classByte === B.CLASS.SETTING && number >= B.BAT.STATUS && number <= B.BAT.POWER_OFF) {
                 if (fake.firmware === 'silent') return;
                 if (fake.firmware === 'stock' || (number === B.BAT.STREAM && !fake.hasStream)) { refuse(bytes, 0xa5); return; }
                 if (number === B.BAT.STREAM) {
@@ -671,6 +683,22 @@
                 if (number === B.BAT.CODE_ASK) {
                     if (fake.build < B.CODE_ASK_BUILD) refuse(bytes, 0xa5);
                     else answerCodeAsk(bytes);
+                    return;
+                }
+                if (number === B.BAT.POWER_OFF) {
+                    /* Only a set of 1, and only with the Remote code switch on. A locked
+                       connection never gets here. */
+                    if (fake.build < B.POWER_OFF_BUILD || fake.code === null || packetKind !== B.KIND.SET || bytes[6] !== 1) { refuse(bytes, 0xa5); return; }
+                    fake.powerOffAsks += 1;
+                    if (fake.powerOffBusy > 0) {
+                        fake.powerOffBusy -= 1;
+                        toPage(from(B.CLASS.SETTING, [0x42, 0x50, 0]));
+                        return;
+                    }
+                    toPage(from(B.CLASS.SETTING, [0x42, 0x50, 1]));
+                    if (fake.powerOffStays) return;
+                    fake.poweredOff = true;
+                    setTimeout(close, fake.powerOffMs);
                     return;
                 }
                 if (number >= B.BAT.SETTINGS) {
@@ -1080,7 +1108,7 @@
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
            screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
-           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall, lowGain, gainPaths. FakeX8.give()
+           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall, lowGain, gainPaths, poweredOff, powerOffMs, powerOffBusy, powerOffStays. FakeX8.give()
            presses the button that gives the Remote code. */
         fake.drop = close;
         fake.press = function (number) {

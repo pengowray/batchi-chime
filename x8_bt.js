@@ -47,7 +47,7 @@
        Stock firmware and earlier bat firmware refuse them as 'unknown'. Unlike TASCAM's own
        settings, they carry bytes at offsets 6 to 13, not four 16-bit values. */
     const BAT = { STATUS: 0x4240, COMMAND: 0x4241, LOCATION: 0x4242, UNLOCK: 0x4243, STREAM: 0x4244, DETECTION: 0x4245, SCREEN: 0x4246,
-        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c, VOLUME: 0x424d, LIGHT: 0x424e, CODE_ASK: 0x424f };
+        SETTINGS: 0x4247, OFFERED: 0x4248, CPU_TEST: 0x4249, READ: 0x424a, TOUCH: 0x424b, PICTURE: 0x424c, VOLUME: 0x424d, LIGHT: 0x424e, CODE_ASK: 0x424f, POWER_OFF: 0x4250 };
     /* The first build that answers BAT.SCREEN. From this build PLAY over Bluetooth plays or
        pauses the current file in MANUAL; in earlier builds it swaps between BAT DETECTOR's
        screen and MANUAL's, as the X8's own PLAY button does. */
@@ -70,6 +70,8 @@
     /* From this build the bat status says which of inputs 3 to 6 have two gain paths, and
        which of them have been on the low-gain path. Not used with a real X8 yet. */
     const GAIN_PATH_BUILD = 317;
+    /* The first build that answers BAT.POWER_OFF. Not used with a real X8 yet. */
+    const POWER_OFF_BUILD = 317;
     /* The first build that answers BAT.CODE_ASK. Not used with a real X8 yet. */
     const CODE_ASK_BUILD = 315;
     /* The X8's answers to BAT.CODE_ASK. OFF: the X8's Remote code switch is off, so it has no
@@ -765,6 +767,14 @@
         return packet(CLASS.SETTING, KIND.SET, u16(BAT.LIGHT).concat([on ? 1 : 0]));
     }
 
+    /* Turns the X8 off, as holding its power switch does: a take in progress ends, and the
+       X8 can then be turned on only at its switch. The X8 takes this only with its Remote
+       code switch on and the connection unlocked with the code, as it takes a touch;
+       otherwise it refuses the packet as unknown. It answers with a 'bat-power-off' packet. */
+    function powerOff() {
+        return packet(CLASS.SETTING, KIND.SET, u16(BAT.POWER_OFF).concat([1]));
+    }
+
     /* Calls `action(value)` with the values given to the returned function: the first at
        once, and then at most one every `ms`. A value that had to wait is replaced by a newer
        one, so the last value given is always passed on. */
@@ -929,6 +939,10 @@
             /* How many dB the X8's output is turned down. */
             if (number === BAT.VOLUME) return { type: 'bat-volume', down: bytes[6] };
             if (number === BAT.LIGHT) return { type: 'bat-light', on: bytes[6] === 1 };
+            /* Accepted: the X8 was told to power off, and the connection ends within a few
+               seconds. Not accepted: the X8 is busy (it is carrying out a phone command or
+               a clock set, or a take is starting or ending), so the page can ask again. */
+            if (number === BAT.POWER_OFF) return { type: 'bat-power-off', accepted: bytes[6] === 1 };
             if (number === BAT.CODE_ASK) {
                 /* One of CODE_ASK, the request's number, and the Remote code's 6 digits when
                    the state is GIVEN and all six bytes are digits. */
@@ -1390,6 +1404,7 @@
         PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS, batSettingSettable: batSettingSettable,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
+        POWER_OFF_BUILD: POWER_OFF_BUILD, powerOff: powerOff,
         GAIN_PATH_BUILD: GAIN_PATH_BUILD, lowGainInputs: lowGainInputs,
         CODE_ASK_BUILD: CODE_ASK_BUILD, CODE_ASK: CODE_ASK, CODE_ASK_EVERY_MS: CODE_ASK_EVERY_MS, CODE_ASK_FOR_MS: CODE_ASK_FOR_MS,
         askForCode: askForCode, codeAskNumber: codeAskNumber, codeAskOffered: codeAskOffered, codeAsker: codeAsker,

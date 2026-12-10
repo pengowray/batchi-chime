@@ -116,6 +116,16 @@
         volume: function (down) { return down === B.VOLUME_MUTED ? TEXT.volumeMuted : (down === 0 ? '0' : '-' + down) + ' dB'; },
         /* The slider's lowest place on bat firmware B316 or later: no sound at all. */
         volumeMuted: 'Muted',
+        /* Power off (bat firmware B317): the name in its status lines, the question and what
+           is lost, why the button is off, and what happened. */
+        powerOffName: 'Power off',
+        powerOffNeedsBuild: 'Needs bat firmware B317 or later.',
+        powerOffNeedsCode: 'To use this, turn on Remote code on the X8: BAT DETECTOR, SETTINGS, Phone tab.',
+        powerOffTesting: 'Not available until the CPU test ends.',
+        poweringOff: 'The X8 is powering off\u2026',
+        powerOffBusy: 'The X8 is busy and did not power off. Try again in a moment.',
+        powerOffStayed: 'The X8 did not power off. Try again, or use its power switch.',
+        poweredOff: 'X8 powered off. Turn it on at its power switch.',
         preRec: 'PRE REC',
         volumeName: 'X8 volume',
         unknownResult: function (code) { return 'Result ' + code + ' from the X8 is newer than this page. Reload the page.'; }
@@ -143,6 +153,8 @@
 
     const REPLY_WAIT_MS = 2000;
     const STATUS_EVERY_MS = 2000;
+    /* An X8 that was told to power off and is still connected after this long did not. */
+    const POWER_OFF_WAIT_MS = 10000;
     /* The three-line button at the top left of BAT DETECTOR, which opens SETTINGS. */
     const MENU_ICON = '<svg class="x8-menu-icon" viewBox="0 0 20 16" width="20" height="16" role="img" aria-label="the three-line button"><path d="M3 3.5h14M3 8h14M3 12.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     /* A micro SD card struck through, before the file line's NO CARD. */
@@ -209,7 +221,14 @@
 
         /* One connection's state. `link` is null when not connected. */
         let link = null;
-        let linkState = 'none'; /* none, connecting, connected, reconnecting, lost, failed, unreached, no-bluetooth */
+        let linkState = 'none'; /* none, connecting, connected, reconnecting, lost, off, failed, unreached, no-bluetooth */
+        /* Power off: `powerAsking` while the question is shown. `poweringOff` from the X8's
+           answer that it was told to power off until the connection ends, which then is
+           the X8 turning off (linkState 'off') and is not tried again, or until
+           POWER_OFF_WAIT_MS have passed with the X8 still connected. */
+        let powerAsking = false;
+        let poweringOff = false;
+        let powerTimer = null;
         /* A connection that dropped by itself is opened again without a press: Chrome on a phone
            ends a page's connection whenever the page is hidden. True from the drop until the X8
            is connected again, the tries run out or the user presses the button. */
@@ -630,7 +649,7 @@
             const state = element('bt-link');
             const target = devices.selected();
             state.textContent = connected ? TEXT.connected(target && target.bluetoothId === connectedId ? target.name : link.name) : linkState === 'connecting' ? TEXT.connecting
-                : retrying() ? TEXT.reconnecting : linkState === 'lost' ? TEXT.lost : linkState === 'unreached' ? TEXT.notReached
+                : retrying() ? TEXT.reconnecting : linkState === 'lost' ? TEXT.lost : linkState === 'off' ? TEXT.poweredOff : linkState === 'unreached' ? TEXT.notReached
                 : linkState === 'no-bluetooth' ? TEXT.noBluetooth : linkState === 'failed' ? TEXT.failed(failure) : TEXT.notConnected;
             state.classList.toggle('error', !retrying() && ['lost', 'failed', 'unreached', 'no-bluetooth'].includes(linkState));
             const button = element('bt-connect');
@@ -731,6 +750,17 @@
             });
             /* The waterfall's strip in the bar is the bat firmware's, like the waterfall. */
             element('bt-bar').classList.toggle('no-bat', !present);
+            /* Power off is the last thing on the tab. It is off, with the reason under it,
+               on bat firmware before B317 and while the X8's Remote code switch is off. */
+            element('bt-power').hidden = !present;
+            const powerReason = !present ? '' : batStatus.build < B.POWER_OFF_BUILD ? TEXT.powerOffNeedsBuild
+                : !batStatus.codeNeeded ? TEXT.powerOffNeedsCode : batSettings.testing() ? TEXT.powerOffTesting : '';
+            if (powerReason !== '') powerAsking = false;
+            element('bt-power-off').hidden = powerAsking;
+            element('bt-power-off').disabled = powerReason !== '' || poweringOff;
+            element('bt-power-reason').hidden = powerReason === '';
+            setText('bt-power-reason', powerReason);
+            element('bt-power-confirm').hidden = !powerAsking;
             showLowGain();
             showVolume();
             askForStream();
@@ -856,6 +886,10 @@
             volumeDragging = false;
             volumePending = 0;
             busy = false;
+            powerAsking = false;
+            poweringOff = false;
+            clearTimeout(powerTimer);
+            sayPower('');
             clearInterval(statusTimer);
             waits.slice().forEach(function (wait) { wait.done(null); });
             batSettings.reset();
@@ -1039,6 +1073,15 @@
                     /* This also follows a pressed Disconnect, which has moved the session on. */
                     disconnected: function () {
                         if (mine !== session) return;
+                        /* The X8 was told to power off: this is the X8 turning off, so it
+                           is not an error and nothing tries to connect again. A host that
+                           keeps the connection itself is told to stop too. */
+                        if (poweringOff) {
+                            reconnectWanted = false;
+                            endLink('off');
+                            if (B.onUserDisconnect) B.onUserDisconnect();
+                            return;
+                        }
                         const answered = lock !== 'checking';
                         endLink('lost');
                         /* A connection on which the X8 never answered was a failed try. */
@@ -1143,6 +1186,48 @@
         });
 
         const delay = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+
+        function sayPower(text, isError) {
+            setText('bt-power-status', text);
+            element('bt-power-status').classList.toggle('error', Boolean(isError));
+        }
+
+        /* Power off, after the question was answered with Power off. */
+        async function powerOff() {
+            if (!link || poweringOff) return;
+            const mine = session;
+            powerAsking = false;
+            sayPower(TEXT.waiting(TEXT.powerOffName));
+            show();
+            const reply = await request(B.powerOff(), settingReply('bat-power-off', B.BAT.POWER_OFF), REPLY_WAIT_MS);
+            if (mine !== session) return;
+            if (reply === null) sayPower(TEXT.noAnswer(TEXT.powerOffName), true);
+            else if (reply.type === 'refused') sayPower(TEXT.refused(TEXT.powerOffName, reply.reason), true);
+            else if (!reply.accepted) sayPower(TEXT.powerOffBusy, true);
+            else {
+                poweringOff = true;
+                sayPower(TEXT.poweringOff);
+                powerTimer = setTimeout(function () {
+                    if (mine !== session) return;
+                    poweringOff = false;
+                    sayPower(TEXT.powerOffStayed, true);
+                    show();
+                }, POWER_OFF_WAIT_MS);
+            }
+            show();
+        }
+        element('bt-power-off').addEventListener('click', function () {
+            powerAsking = true;
+            sayPower('');
+            show();
+            element('bt-power-no').focus();
+        });
+        element('bt-power-no').addEventListener('click', function () {
+            powerAsking = false;
+            show();
+            element('bt-power-off').focus();
+        });
+        element('bt-power-yes').addEventListener('click', powerOff);
 
         /* One bat command: the location first, which the X8 attaches to the next command
            only, then the command, then status requests until the X8's result count changes. */
