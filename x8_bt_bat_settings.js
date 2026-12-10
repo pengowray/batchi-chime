@@ -101,7 +101,7 @@
         },
         /* Favourites. */
         favourites: 'Favourites',
-        favouritesEmpty: 'None saved yet. A favourite keeps these bat settings under a name, on this device.',
+        favouritesEmpty: 'None saved yet. A favourite is a named copy of the current bat settings, saved on this device.',
         saveAs: 'Save as favourite',
         favouriteName: 'Favourite name',
         save: 'Save',
@@ -114,11 +114,11 @@
         on: 'On',
         off: 'Off',
         inUse: 'in use',
-        changeCount: function (count) { return count + (count === 1 ? ' change' : ' changes'); },
+        changeCount: function (count) { return count === 1 ? '1 setting differs' : count + ' settings differ'; },
         changeColumns: ['Setting', 'Now', 'Favourite'],
         same: 'The X8 already has these settings.',
         skipped: function (count) {
-            return count === 1 ? '1 setting skipped: this X8 does not offer it.' : count + ' settings skipped: this X8 does not offer them.';
+            return count === 1 ? 'Apply skips 1 setting: this X8 does not have it.' : 'Apply skips ' + count + ' settings: this X8 does not have them.';
         },
         /* A switch of Sounds to mark, in the list of changes. */
         markNamed: function (name) { return 'Sounds to mark: ' + name; },
@@ -127,7 +127,7 @@
         applying: function (name, at, total) { return 'Applying ' + TEXT.quoted(name) + ': setting ' + at + ' of ' + total + '\u2026'; },
         applied: function (name, changed) { return 'Applied ' + TEXT.quoted(name) + ': ' + TEXT.settingCount(changed) + ' changed.'; },
         appliedKept: function (name, changed, total, kept) {
-            return 'Applied ' + TEXT.quoted(name) + ': ' + changed + ' of ' + TEXT.settingCount(total) + ' changed. The X8 kept its own value for ' + kept.join(', ') + '.';
+            return 'Applied ' + TEXT.quoted(name) + ': ' + changed + ' of ' + TEXT.settingCount(total) + ' changed. ' + kept.join(', ') + ' did not change on the X8.';
         },
         stopped: function (action, setting, why, changed, total) {
             return action + ' stopped at ' + setting + ': ' + why + '. ' + changed + ' of ' + TEXT.settingCount(total) + ' changed.';
@@ -136,7 +136,7 @@
         whyRefused: function (reason) { return 'the X8 refused (' + reason + ')'; },
         undoing: function (at, total) { return 'Undoing: setting ' + at + ' of ' + total + '\u2026'; },
         undone: 'Undone. The settings are as they were before Apply.',
-        undoKept: function (kept) { return 'Undone, except that the X8 kept its own value for ' + kept.join(', ') + '.'; },
+        undoKept: function (kept) { return 'Undone, except that ' + kept.join(', ') + ' did not change on the X8.'; },
         saved: function (name) { return 'Saved ' + TEXT.quoted(name) + '.'; },
         replaced: function (name) { return 'Saved ' + TEXT.quoted(name) + '. It replaced the earlier favourite with that name.'; },
         deleted: function (name) { return 'Deleted ' + TEXT.quoted(name) + '.'; },

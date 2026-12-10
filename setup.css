@@ -606,3 +606,5 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
 .power-off > .plain { margin: 0 0 8px; }
 .power-off .hint { margin: 0 0 8px; }
 .file-confirm p { flex: 1 1 100%; margin: 0; }
+/* Power off and Cancel are further apart than other pairs of buttons, against a wrong press. */
+.power-off .file-confirm { gap: 8px 20px; }

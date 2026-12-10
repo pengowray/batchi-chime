@@ -43,6 +43,11 @@
         levelRows: ['Inputs', 'Tracks'],
         /* Beside the bar of an input that is on its low-gain path, as the X8's own screen says it. */
         lowGain: 'low gain',
+        /* Under those words in the bar that stays in view: which inputs. All four are
+           written as a range, so the line stays short enough to fit beside Recording. */
+        lowGainInputs: function (inputs) {
+            return inputs.length === 0 ? '' : inputs.length === 1 ? 'input ' + inputs[0] : inputs.length === 4 ? 'inputs 3 to 6' : 'inputs ' + inputs.join(', ');
+        },
         /* The name of the level bars in the bar that stays in view, for a screen reader. */
         miniMeters: function (inputs) {
             const which = inputs.length === 0 ? '' : inputs.length === 1 ? 'Input ' + inputs[0] + ' is on low gain. '
@@ -397,7 +402,7 @@
                 if (meters[i].path.textContent !== text) meters[i].path.textContent = text;
             }
             gainNote.hidden = inputs.length === 0;
-            const numbers = inputs.join(', ');
+            const numbers = TEXT.lowGainInputs(inputs);
             if (gainNoteInputs.data !== numbers) gainNoteInputs.data = numbers;
             const name = TEXT.miniMeters(inputs);
             if (element('bt-mini-meters').getAttribute('aria-label') !== name) element('bt-mini-meters').setAttribute('aria-label', name);

@@ -17,8 +17,9 @@
 
    The newest columns are drawn a second time, in a thin strip in the bar that stays in view
    while the tab scrolls, so a call shows from anywhere on the page. The strip has no axis:
-   a press on it goes to the waterfall (x8_bt_tab.js). At its left end it names its frequency
-   range, and a line marks 0 Hz, so a strip with no sound in it reads as a quiet plot.
+   a press on it goes to the waterfall (x8_bt_tab.js). At its left end it has the frequency
+   of its top and bottom edges, and a line marks 0 Hz, so a strip with no sound in it reads
+   as a quiet plot.
 
    x8_bt_tab.js calls X8BluetoothBats.setUp once. */
 (function () {
@@ -54,9 +55,9 @@
         quiet: 'quiet',
         loud: 'loud',
         rightEdge: 'now',
-        /* At the left end of the strip in the bar: the strip's frequency range, or the
-           strip's name before the X8 has sent any of the waterfall. */
-        stripRange: function (topHz) { return '0 to ' + Math.round(topHz / 1000) + ' kHz'; },
+        /* At the left end of the strip in the bar: the frequency at its top edge and at its
+           bottom edge, or the strip's name before the X8 has sent any of the waterfall. */
+        stripEdge: function (hz) { return Math.round(hz / 1000) + ' kHz'; },
         stripWaiting: 'Waterfall',
         under: function (hz, seconds) { return TEXT.kilohertz(hz) + ', ' + seconds.toFixed(1) + ' s ago'; }
     };
@@ -278,25 +279,27 @@
                 context.imageSmoothingEnabled = false;
                 context.drawImage(rasterOf(shown), 0, 0, shown, layout.rows, width - shown, 0, shown, STRIP_HEIGHT);
             }
-            /* The line at 0 Hz and the range's label are drawn with or without sound, so the
-               strip looks the same kind of thing when it is quiet. The label has the panel
-               colour behind it, so a call that passes under it does not hide it. */
+            /* The line at 0 Hz and the two edges' frequencies are drawn with or without sound,
+               so the strip looks the same kind of thing when it is quiet. The top frequency
+               is at the top and 0 kHz at the bottom, because frequency runs up the strip.
+               They have the panel colour behind them, so a call that passes under them does
+               not hide them. */
             const style = getComputedStyle(stripCanvas);
             context.fillStyle = style.getPropertyValue('--line').trim();
             context.globalAlpha = 0.6;
             context.fillRect(0, STRIP_HEIGHT - 1, width, 1);
             context.globalAlpha = 1;
-            const label = layout ? TEXT.stripRange(layout.topHz) : TEXT.stripWaiting;
-            context.font = '11px ' + style.fontFamily;
+            const labels = layout ? [[TEXT.stripEdge(layout.topHz), 6], [TEXT.stripEdge(0), STRIP_HEIGHT - 7]] : [[TEXT.stripWaiting, STRIP_HEIGHT / 2]];
+            context.font = '10px ' + style.fontFamily;
             context.textAlign = 'left';
             context.textBaseline = 'middle';
-            const labelWidth = Math.ceil(context.measureText(label).width);
+            const labelWidth = Math.ceil(Math.max.apply(null, labels.map(function (label) { return context.measureText(label[0]).width; })));
             context.fillStyle = style.getPropertyValue('--panel').trim();
             context.globalAlpha = 0.85;
-            context.fillRect(0, 4, labelWidth + 10, STRIP_HEIGHT - 9);
+            context.fillRect(0, 0, labelWidth + 8, STRIP_HEIGHT - 1);
             context.globalAlpha = 1;
             context.fillStyle = style.getPropertyValue('--muted').trim();
-            context.fillText(label, 5, STRIP_HEIGHT / 2);
+            labels.forEach(function (label) { context.fillText(label[0], 4, label[1]); });
         }
 
         function plotWidth() {
