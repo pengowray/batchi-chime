@@ -11,9 +11,49 @@
   --accent-text: #ffffff;
   --accent-fill: #0072b3;
   --rec: #c81d25;
-  /* An input on its low-gain path (X8 Bluetooth tab): a fact about the bar, not a fault, so
-     not the red of OVER. It is always shown with the words low gain. */
-  --low-gain: #a85d00;
+  /* The X8 Bluetooth tab's level bars: a colour for each of inputs 1 to 6, so that each input's
+     bar can be told apart at a glance. An input has the same colour on its small bar in the bar
+     that stays in view, on its bar in the Inputs row of Levels, and in the square beside its
+     column number there, which is the key. Tracks keep the accent colour, because a track can carry
+     any input. Light and dark values:
+       --input-1  purple  #9539b9  #c56aeb
+       --input-2  green   #2a7449  #2a7449
+       --input-3  plum    #87216d  #c35aa4
+       --input-4  blue    #206ce7  #2a76f1
+       --input-5  teal    #109d7b  #32b08d
+       --input-6  violet  #553aa2  #8771de
+     Why these (the dataviz skill's scripts/validate_palette.js passes them in both themes,
+     against --bg; distances are OKLab delta E x100):
+     - No red, orange or amber. Red is OVER and the page's errors, and amber was the colour of
+       low gain. Each colour is at least 15 from --rec in normal vision and at least 8 under
+       simulated protanopia and deuteranopia, because a small bar that overloads turns red with
+       no word beside it. That rules out the brighter greens and teals.
+     - Neighbouring inputs are at least 9.8 apart under protanopia and deuteranopia and 23 in
+       normal vision. The order is what makes this work: green beside teal, or purple beside
+       violet, would be too close. Five pairs that are not neighbours are under 15 in one theme:
+       purple and violet (12.5 light, 10.5 dark), purple and plum (12.6, 10.6), blue and violet
+       (15.8, 10.6), green and teal (12.4, 18.3), and plum and violet (13.5, 13.5). A search of
+       generated colours that passed the gates here found no six with every pair 15 apart, and
+       spreading the hues further made the closest pair closer.
+     - Each colour has 3:1 or more against --bg. Against the empty part of a bar, green in dark
+       and teal in light have 2.2:1 and the others 3:1 or more, so green and teal are on inputs
+       2 and 5, away from 3 and 4, where bat microphones usually go.
+     - Input 4's blue is the colour nearest the accent of the Tracks row (8.6 light, 7.7 dark).
+     - The column numbers stay in the text colour, with the input's colour in a square beside
+       the number: dataviz keeps text in text colours, and some of these colours are under
+       4.5:1. */
+  --input-1: #9539b9;
+  --input-2: #2a7449;
+  --input-3: #87216d;
+  --input-4: #206ce7;
+  --input-5: #109d7b;
+  --input-6: #553aa2;
+  /* An input on its low-gain path (inputs 3 to 6, bat firmware B317): diagonal stripes over the
+     input's own colour, always with the words low gain, so the bar keeps its input's colour and
+     low gain is not shown by colour alone. The stripes are a shade of the bar's colour toward
+     the page background: lighter in light (the light theme's input colours are dark, and black
+     stripes hardly showed on plum and violet), darker in dark. */
+  --low-gain-stripe: rgb(255 255 255 / 0.45);
   --focus: #0092e5;
   color-scheme: light dark;
 }
@@ -26,7 +66,13 @@
     --line: #6e6e6e;
     --accent: #0092e5;
     --rec: #ff6b70;
-    --low-gain: #f0a830;
+    --input-1: #c56aeb;
+    --input-2: #2a7449;
+    --input-3: #c35aa4;
+    --input-4: #2a76f1;
+    --input-5: #32b08d;
+    --input-6: #8771de;
+    --low-gain-stripe: rgb(0 0 0 / 0.5);
   }
 }
 :root[data-theme="dark"] {
@@ -37,7 +83,13 @@
   --line: #6e6e6e;
   --accent: #0092e5;
   --rec: #ff6b70;
-  --low-gain: #f0a830;
+  --input-1: #c56aeb;
+  --input-2: #2a7449;
+  --input-3: #c35aa4;
+  --input-4: #2a76f1;
+  --input-5: #32b08d;
+  --input-6: #8771de;
+  --low-gain-stripe: rgb(0 0 0 / 0.5);
 }
 
 * { box-sizing: border-box; }
@@ -310,14 +362,17 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .state-bar .setting-note { margin: 0 0 4px; }
 .mini-meters { display: flex; align-items: flex-end; gap: 3px; height: 24px; margin: 0 8px 0 auto; align-self: center; }
 .mini-meters span { position: relative; display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--line) 35%, transparent); }
-.mini-meters i { width: 100%; border-radius: 1px; background: var(--accent); }
-/* An input on its low-gain path: the bar in the low-gain colour, and left of the bars the words
-   low gain over the inputs' numbers. The second line is numbers only, so the note is as wide
-   as the words low gain and the row fits a 360 px phone while it says Recording. An overloaded
-   bar stays red. */
-.mini-meters .low-gain i { background: var(--low-gain); }
+/* Each small bar is in its input's colour (--input, set by x8_bt_tab.js to one of --input-1 to
+   --input-6). */
+.mini-meters i { width: 100%; border-radius: 1px; background-color: var(--input); }
+/* An input on its low-gain path: the bar striped, and left of the bars the words low gain over
+   the inputs' numbers. The second line is numbers only, so the note is as wide as the words low
+   gain and the row fits a 360 px phone while it says Recording. The stripes are 1 px in 3, which
+   still shows as stripes on a bar 5 px wide. */
+.mini-meters .low-gain i, .meter.low-gain .bar { background-image: repeating-linear-gradient(135deg, var(--low-gain-stripe) 0 1px, transparent 1px 3px); }
 .mini-meters .gain-note { align-self: center; margin-right: 5px; color: var(--text); font-size: 10px; font-weight: 400; line-height: 11px; text-align: right; white-space: nowrap; }
-.mini-meters .overload i { background: var(--rec); }
+/* An overloaded bar is red in place of its input's colour, and keeps its stripes if it has them. */
+.mini-meters .overload i { background-color: var(--rec); }
 /* Over 0 dBFS in a 32-bit float file, which does not clip there: the bar keeps its colour and
    gets a cap in the text colour. */
 .mini-meters .above i, .meter.above .bar { border-top: 2px solid var(--text); }
@@ -355,17 +410,24 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .meters { display: grid; grid-template-columns: 3.5rem repeat(6, 1fr); gap: 6px 4px; align-items: end; margin: 0 0 20px; }
 .meter-row { align-self: center; color: var(--muted); font-size: 13px; }
 .meter-number { color: var(--muted); font-size: 13px; text-align: center; }
+/* Left of each column's number, a square in that input's colour: the key to the colours of the
+   Inputs row and of the small bars at the top. The number stays in the text colour and centred
+   over its bar. A square, as in a chart's legend: a line under the number looked like the
+   underline of a selected tab. */
+.meter-number { position: relative; }
+.meter-number::before { content: ""; position: absolute; top: 50%; left: calc(50% - 16px); width: 8px; height: 8px; margin-top: -4px; border-radius: 2px; background: var(--input); }
 .meter { display: flex; flex-direction: column; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .meter .over { width: 100%; height: 14px; text-align: center; color: var(--rec); font-size: 10px; font-weight: 600; line-height: 14px; white-space: nowrap; }
 /* The same line in a 32-bit float file: a fact, not a warning, so it is not red. */
 .meter.above .over { color: var(--muted); font-weight: 400; }
 .meter .track { position: relative; display: flex; align-items: flex-end; width: 12px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--line) 35%, transparent); }
-.meter .bar { width: 100%; border-radius: 2px; background: var(--accent); }
-/* Low gain, as in the bar that stays in view: the colour, and the words on a line kept for
-   them under the input's number. */
-.meter.low-gain .bar { background: var(--low-gain); }
+/* An input's bar is in its input's colour. A track's cell has no --input, so its bar is the
+   accent colour. */
+.meter .bar { width: 100%; border-radius: 2px; background-color: var(--input, var(--accent)); }
+/* Low gain, as in the bar that stays in view: the stripes (with the rule for the small bars),
+   and the words on a line kept for them under the input's level. */
 .meter .path { height: 12px; color: var(--text); font-size: 10px; line-height: 12px; white-space: nowrap; }
-.meter.overload .bar { background: var(--rec); }
+.meter.overload .bar { background-color: var(--rec); }
 .meter .value { color: var(--muted); }
 
 /* A heading with its current value at the right, such as the bat firmware's build. */
@@ -525,14 +587,19 @@ button.slider-value:focus-visible { outline: 3px solid var(--focus); outline-off
    its first seconds, so that a glance at the phone shows it; the page makes no sound. */
 .bat-latest { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-variant-numeric: tabular-nums; }
 .bat-latest strong { font-size: 22px; line-height: 1.2; }
-.bat-latest .bat-age { color: var(--muted); white-space: nowrap; }
+/* The age changes every second, from now to 59 s ago: its column is as wide as 59 s ago, so the
+   kind and peak beside it keep their width. */
+.bat-latest .bat-age { min-width: 3.9em; color: var(--muted); text-align: right; white-space: nowrap; }
 .bat-latest .bat-details { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
 .bat-latest.empty strong { color: var(--muted); font-size: 15px; font-weight: 400; }
 .bat-latest.fresh { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--accent-text); }
 .bat-latest.fresh .bat-age, .bat-latest.fresh .bat-details { color: var(--accent-text); }
 /* The height of the block with the latest detection, four rows and the counts, so that the
-   buttons below stay in place as detections arrive. */
+   buttons below stay in place as detections arrive. On a phone narrower than about 390 px, the
+   longest kinds with their peak (Click or rustle 96.0 kHz, Audible sound 19.0 kHz) take two
+   lines, so the block keeps room for the second line there. */
 .bat-heard { min-height: 200px; }
+@media (max-width: 390px) { .bat-heard { min-height: 220px; } }
 .bat-list { width: 100%; margin: 0 0 4px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .bat-list td { padding: 2px 8px 2px 0; }
 .bat-list td:first-child { width: 5.5em; color: var(--muted); }
