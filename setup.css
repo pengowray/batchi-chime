@@ -208,14 +208,16 @@ h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 .mode-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 /* Stop, Standby and Record: where the recorder is now is the marked one. Standby is left out when the
    X8's REC PAUSE is off, because the X8 then has no standby. */
-/* Each of the three has a column of its own, and Record is always in the third, so Stop and
-   Record keep their place and width when Standby comes or goes. Ticking PRE REC turns REC
-   PAUSE on, which brings Standby in: without the columns, Record moved away from the finger. */
-.recorder-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 8px; margin: 8px 0 16px; }
+/* Stop, Record, PRE REC, then Standby last. Each has a column of its own, so nothing moves or
+   changes width when Standby comes or goes: ticking PRE REC turns REC PAUSE on, which brings
+   Standby in, and without fixed columns Record and PRE REC moved away from the finger. With
+   Standby last, its empty column while hidden is at the end of the row, not between Stop and
+   Record. */
+.recorder-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin: 8px 0 16px; }
 .recorder-buttons #bt-stop { grid-column: 1; }
-.recorder-buttons #bt-standby { grid-column: 2; }
-.recorder-buttons #bt-start { grid-column: 3; }
-.recorder-buttons .check { grid-column: 4; }
+.recorder-buttons #bt-start { grid-column: 2; }
+.recorder-buttons .check { grid-column: 3; }
+.recorder-buttons #bt-standby { grid-column: 4; }
 /* TASCAM's PRE REC beside Record, so a take can be started with or without it from here. It
    is the same setting as PRE REC in REC SETTINGS. */
 .recorder-buttons .check { white-space: nowrap; }

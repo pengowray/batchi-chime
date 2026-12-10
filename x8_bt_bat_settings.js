@@ -519,11 +519,22 @@
             if (copy[N.LISTEN_TO] !== undefined) copy[N.LISTEN_TO] = B.listenInEffect(copy[N.LISTEN_TO], offered);
             return copy;
         }
+        /* HET tuning and COMB tuning are not part of a favourite: they are turned often during a
+           night, and the favourite would stop being marked in use each time. A favourite saved
+           with them before still has them stored, and they are left out when it is compared or
+           applied. */
+        const NOT_IN_FAVOURITES = [N.HET_TUNING, N.COMB_TUNING];
+        function favouriteValues(favourite) {
+            const kept = Object.assign({}, favourite.values);
+            NOT_IN_FAVOURITES.forEach(function (number) { delete kept[number]; });
+            return kept;
+        }
         /* What a new favourite gets: each setting's value that this X8 could be set to now. */
         function settableValues() {
             const kept = {};
             const now = comparable();
             Object.keys(N).forEach(function (key) {
+                if (NOT_IN_FAVOURITES.indexOf(N[key]) >= 0) return;
                 if (now[N[key]] !== undefined && settable(N[key], now[N[key]])) kept[N[key]] = now[N[key]];
             });
             return kept;
@@ -656,7 +667,7 @@
         async function applyFavourite(favourite) {
             if (!usable()) return;
             const before = comparable();
-            const plan = window.X8Favourites.changes(favourite.values, before, settable);
+            const plan = window.X8Favourites.changes(favouriteValues(favourite), before, settable);
             if (plan.changes.length === 0) return;
             const total = plan.changes.length;
             /* A cut-off Apply can be undone later, on the same X8 only. */
@@ -803,7 +814,7 @@
             undoButton.disabled = applying !== null || (undoKind !== '' && !usable());
             const now = ready ? comparable() : null;
             rows.forEach(function (row) {
-                const plan = ready ? window.X8Favourites.changes(row.favourite.values, now, settable) : null;
+                const plan = ready ? window.X8Favourites.changes(favouriteValues(row.favourite), now, settable) : null;
                 const inUse = plan !== null && plan.changes.length === 0;
                 setText(row.state, plan === null ? '' : inUse ? TEXT.inUse : TEXT.changeCount(plan.changes.length));
                 row.button.classList.toggle('in-use', inUse);

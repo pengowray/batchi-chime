@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=43">
+<link rel="stylesheet" href="setup.css?v=44">
 </head>
 <body>
 <main>
@@ -171,9 +171,9 @@
           <p class="note" id="bt-bat-note" role="status" hidden></p>
           <div class="recorder-buttons" role="group" aria-label="Recorder">
             <button class="command" id="bt-stop" type="button">Stop</button>
-            <button class="command" id="bt-standby" type="button" hidden>Standby</button>
             <button class="command" id="bt-start" type="button">Record</button>
             <label class="check" id="bt-pre-rec-row"><input id="bt-pre-rec" type="checkbox"> PRE REC</label>
+            <button class="command" id="bt-standby" type="button" hidden>Standby</button>
           </div>
           <p class="setting-note" id="bt-pre-rec-note" role="status" hidden></p>
           <div class="slot" id="bt-mute-slot" data-slot="mute"></div>
@@ -249,7 +249,7 @@
           <li>X8 buttons: REC, STOP, PLAY and MARK work with any X8 firmware. STOP presses the X8&rsquo;s HOME button.</li>
           <li>Bat commands: shown on an X8 with bat firmware B298 or later. They work while BAT DETECTOR is open on the X8.</li>
           <li>Bat settings, tuning and the CPU test: shown on an X8 with bat firmware B303 or later.</li>
-          <li>Favourites: named sets of the bat settings, kept in this browser on this device. Under Bat settings, press Save as favourite and type a name. Press a favourite to see which settings it would change, then Apply. Undo sets the earlier values again, except for a setting that was changed again after Apply. A favourite never changes the X8&rsquo;s Remote code switch. Bat firmware B303 or later.</li>
+          <li>Favourites: named sets of the bat settings, kept in this browser on this device. Under Bat settings, press Save as favourite and type a name. Press a favourite to see which settings it would change, then Apply. Undo sets the earlier values again, except for a setting that was changed again after Apply. A favourite never changes HET tuning, COMB tuning or the X8&rsquo;s Remote code switch. Bat firmware B303 or later.</li>
           <li>Power off the X8: at the end of this tab, on bat firmware B317 or later with the X8&rsquo;s Remote code switch on. It turns the X8 off as holding its power switch does: a take in progress ends, and the X8 can then only be turned on at its own power switch. It works with HOLD on.</li>
           <li>X8 screen: a picture of the X8&rsquo;s screen, on bat firmware B305 or later with the X8&rsquo;s Remote code switch on. From B315, also a button that turns the X8&rsquo;s screen off and on, with or without Remote code.</li>
           <li>X8 volume: shown on an X8 with bat firmware B315 or later. It turns down everything the X8 plays (headphones, speaker and line out) by up to 40&nbsp;dB, after the X8&rsquo;s own volume control. The X8 keeps it over power-off. On bat firmware B316 or later, the slider&rsquo;s lowest position, one step below -40&nbsp;dB, mutes everything the X8 plays, and the value beside the slider shows Muted.</li>
@@ -385,7 +385,7 @@
 <script src="x8_bt_settings.js?v=98"></script>
 <script src="x8_bt_files.js?v=4"></script>
 <script src="x8_bt_bats.js?v=5"></script>
-<script src="x8_bt_bat_settings.js?v=11"></script>
+<script src="x8_bt_bat_settings.js?v=12"></script>
 <script src="x8_bt_screen.js?v=4"></script>
 <script src="x8_bt_tab.js?v=39"></script>
 <script src="setup.js?v=21"></script>
