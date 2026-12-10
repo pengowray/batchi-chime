@@ -4,7 +4,8 @@
    this file only when its address has ?fake-x8, so the published page never runs it.
 
      ?fake-x8              an X8 with bat firmware B315 (&fake-x8-build=305 for an earlier build,
-                           &fake-x8-build=316 for one whose volume can be muted)
+                           &fake-x8-build=316 for one whose volume can be muted,
+                           &fake-x8-build=317 for one that reports low gain)
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -108,6 +109,12 @@
         logDelayMs: 0,
         /* What the page asked the X8 to send, each time: 1 detections, 2 the waterfall. */
         streamAsked: [],
+        /* The gain paths of inputs 3 to 6, which the status of B317 and later reports.
+           Bits 0 to 3 of each are inputs 3, 4, 5 and 6. `gainPaths`: the input has two
+           paths. `lowGain`: the input is on its low-gain path, and every status reply says
+           so until a test clears the bit. FakeX8.lowGain = 1 puts input 3 on low gain. */
+        gainPaths: 0x3,
+        lowGain: 0,
         /* True: the waterfall's columns are all at level 0, as with no sound at all. */
         quietWaterfall: false,
         /* Columns of the waterfall to lose, once. */
@@ -471,7 +478,8 @@
         function sendBatStatus() {
             const flags = (fake.screenOpen ? 1 : 0) | (locked() ? 2 : 0) | (fake.code ? 4 : 0)
                 | (fake.lightOff && fake.build >= B.PHONE_VOLUME_BUILD ? 0x10 : 0);
-            toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, flags, fake.mode, result, resultCount, resultMode]));
+            const paths = fake.build >= B.GAIN_PATH_BUILD ? (fake.lowGain & 0x0f) | (fake.gainPaths & 0x0f) << 4 : 0;
+            toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, flags, fake.mode, result, resultCount, resultMode, paths]));
         }
 
         /* Each connection starts locked while the X8 has a code. Stock firmware has no lock. */
@@ -1072,7 +1080,7 @@
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
            screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
-           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall. FakeX8.give()
+           needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall, lowGain, gainPaths. FakeX8.give()
            presses the button that gives the Remote code. */
         fake.drop = close;
         fake.press = function (number) {

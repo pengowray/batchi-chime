@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Bat Recorder Setup</title>
-<link rel="stylesheet" href="setup.css?v=38">
+<link rel="stylesheet" href="setup.css?v=39">
 </head>
 <body>
 <main>
@@ -242,7 +242,7 @@
           <li>X8 volume: shown on an X8 with bat firmware B315 or later. It turns down everything the X8 plays (headphones, speaker and line out) by up to 40&nbsp;dB, after the X8&rsquo;s own volume control. The X8 keeps it over power-off. On bat firmware B316 or later, the slider&rsquo;s lowest position, one step below -40&nbsp;dB, mutes everything the X8 plays, and the value beside the slider shows Muted.</li>
           <li>Headphones while recording: the X8&rsquo;s Mute while recording switch (Bat settings, Sound). Press Muted or Playing at any time, also during a take; the X8 applies the press at once. Bat firmware before B303: three options (X8&rsquo;s setting, Muted, Playing), which apply to the next take started with this page&rsquo;s Record button.</li>
           <li>PRE REC: the X8&rsquo;s PRE REC setting (also under X8 settings, REC SETTINGS). Turning PRE REC on makes the X8 turn REC PAUSE on as well.</li>
-          <li>Levels: OVER marks an input that overloaded. While the X8 records 32-bit float files, which do not clip at 0&nbsp;dBFS, the meter shows &gt;0&nbsp;dB instead. While AUTO REC is on, two lines on each input&rsquo;s bar mark AUTO REC START LEVEL and AUTO REC END LEVEL. The places of the two lines have not been checked against a real X8.</li>
+          <li>Levels: OVER marks an input that overloaded. While the X8 records 32-bit float files, which do not clip at 0&nbsp;dBFS, the meter shows &gt;0&nbsp;dB instead. While AUTO REC is on, two lines on each input&rsquo;s bar mark AUTO REC START LEVEL and AUTO REC END LEVEL. The places of the two lines have not been checked against a real X8. Inputs 3 to 6 each have a high-gain and a low-gain path, and the X8 switches an input to its low-gain path on loud sound. On bat firmware B317 or later, an input that has been on its low-gain path in the last 2&nbsp;s has a bar in a second colour and the words low gain.</li>
           <li>The bar at the top: press the state or the time to go to X8 buttons, the level bars to go to Levels, the app, file and battery line to go to the list with App, File and Battery, and the waterfall strip to go to the waterfall. The browser&rsquo;s Back then scrolls the page back to its place before the press.</li>
           <li>PLAY: plays the current file on TASCAM&rsquo;s firmware, and on bat firmware B301 or later. On B298 to B300, PLAY in BAT DETECTOR switches between BAT DETECTOR and MANUAL.</li>
           <li>Sliders: double-click a slider to set LEVEL to 0&nbsp;dB, PAN to the centre, or a metronome setting to its default. On a phone, double-tap the slider or tap the number beside it.</li>
@@ -367,13 +367,13 @@
 <script src="pippyg_chirp.js?v=4"></script>
 <script src="x8_remote.js?v=3"></script>
 <script src="x8_devices.js?v=3"></script>
-<script src="x8_bt.js?v=32"></script>
+<script src="x8_bt.js?v=33"></script>
 <script src="x8_bt_settings.js?v=98"></script>
 <script src="x8_bt_files.js?v=4"></script>
 <script src="x8_bt_bats.js?v=4"></script>
 <script src="x8_bt_bat_settings.js?v=8"></script>
 <script src="x8_bt_screen.js?v=4"></script>
-<script src="x8_bt_tab.js?v=35"></script>
+<script src="x8_bt_tab.js?v=36"></script>
 <script src="setup.js?v=21"></script>
 </body>
 </html>

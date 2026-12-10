@@ -11,6 +11,9 @@
   --accent-text: #ffffff;
   --accent-fill: #0072b3;
   --rec: #c81d25;
+  /* An input on its low-gain path (X8 Bluetooth tab): a fact about the bar, not a fault, so
+     not the red of OVER. It is always shown with the words low gain. */
+  --low-gain: #a85d00;
   --focus: #0092e5;
   color-scheme: light dark;
 }
@@ -23,6 +26,7 @@
     --line: #6e6e6e;
     --accent: #0092e5;
     --rec: #ff6b70;
+    --low-gain: #f0a830;
   }
 }
 :root[data-theme="dark"] {
@@ -33,6 +37,7 @@
   --line: #6e6e6e;
   --accent: #0092e5;
   --rec: #ff6b70;
+  --low-gain: #f0a830;
 }
 
 * { box-sizing: border-box; }
@@ -304,6 +309,11 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .mini-meters { display: flex; align-items: flex-end; gap: 3px; height: 24px; margin: 0 12px 0 auto; align-self: center; }
 .mini-meters span { position: relative; display: flex; align-items: flex-end; width: 5px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--line) 35%, transparent); }
 .mini-meters i { width: 100%; border-radius: 1px; background: var(--accent); }
+/* An input on its low-gain path: the bar in the low-gain colour, and left of the bars the words
+   low gain over the inputs' numbers, in two short lines that fit beside the longest state. An
+   overloaded bar stays red. */
+.mini-meters .low-gain i { background: var(--low-gain); }
+.mini-meters .gain-note { align-self: center; margin-right: 5px; color: var(--text); font-size: 10px; font-weight: 400; line-height: 11px; text-align: right; white-space: nowrap; }
 .mini-meters .overload i { background: var(--rec); }
 /* Over 0 dBFS in a 32-bit float file, which does not clip there: the bar keeps its colour and
    gets a cap in the text colour. */
@@ -348,6 +358,10 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .meter.above .over { color: var(--muted); font-weight: 400; }
 .meter .track { position: relative; display: flex; align-items: flex-end; width: 12px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--line) 35%, transparent); }
 .meter .bar { width: 100%; border-radius: 2px; background: var(--accent); }
+/* Low gain, as in the bar that stays in view: the colour, and the words on a line kept for
+   them under the input's number. */
+.meter.low-gain .bar { background: var(--low-gain); }
+.meter .path { height: 12px; color: var(--text); font-size: 10px; line-height: 12px; white-space: nowrap; }
 .meter.overload .bar { background: var(--rec); }
 .meter .value { color: var(--muted); }
 

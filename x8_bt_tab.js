@@ -41,6 +41,14 @@
         above: '>0 dB',
         aboveName: function (input) { return 'Input ' + input + ' is above 0 dBFS. The X8 is recording 32-bit float files, which do not clip at this level.'; },
         levelRows: ['Inputs', 'Tracks'],
+        /* Beside the bar of an input that is on its low-gain path, as the X8's own screen says it. */
+        lowGain: 'low gain',
+        /* The name of the level bars in the bar that stays in view, for a screen reader. */
+        miniMeters: function (inputs) {
+            const which = inputs.length === 0 ? '' : inputs.length === 1 ? 'Input ' + inputs[0] + ' is on low gain. '
+                : 'Inputs ' + inputs.slice(0, -1).join(', ') + ' and ' + inputs[inputs.length - 1] + ' are on low gain. ';
+            return 'Input levels. ' + which + 'Go to Levels.';
+        },
         /* The X8 gives the battery in eighths of full. */
         batteryLevel: function (level) { return 'Battery ' + level + ' of 8'; },
         batteryLow: 'Low',
@@ -272,14 +280,26 @@
                 value.className = 'value';
                 track.append(bar);
                 cell.append(over, track, value);
+                /* Under an input's number: a line kept for the words low gain. */
+                const path = document.createElement('span');
+                path.className = 'path';
+                if (row === 0) cell.append(path);
                 element('bt-meters').append(cell);
-                meters[row * 6 + i] = { cell: cell, over: over, bar: bar, value: value };
+                meters[row * 6 + i] = { cell: cell, over: over, bar: bar, value: value, path: path };
                 if (row === 0) markTracks.push(track);
             }
         });
 
         /* The six inputs again, small, in the row that stays in view while the tab scrolls. */
         const miniMeters = [];
+        /* Left of the small bars: the words low gain over the numbers of the inputs it is
+           about. The bars are held to the right, so the words come and go without moving them. */
+        const gainNote = document.createElement('small');
+        gainNote.className = 'gain-note';
+        gainNote.hidden = true;
+        const gainNoteInputs = document.createTextNode('');
+        gainNote.append(TEXT.lowGain, document.createElement('br'), gainNoteInputs);
+        element('bt-mini-meters').append(gainNote);
         for (let i = 0; i < 6; i += 1) {
             const track = document.createElement('span');
             const bar = document.createElement('i');
@@ -341,6 +361,27 @@
                 const text = known ? String(levels[i]) : TEXT.none;
                 if (meter.value.textContent !== text) meter.value.textContent = text;
             });
+        }
+
+        /* Inputs 3 to 6 each have a high-gain and a low-gain path, and the X8 goes to the
+           low-gain path on loud sound. An input that the latest bat status (B317) says has
+           been on low gain gets a bar in a second colour and the words low gain, here and
+           in the bar that stays in view. During a CPU test no status is asked for, so
+           nothing is marked then. */
+        function showLowGain() {
+            const inputs = bat === 'present' && !batSettings.testing() ? B.lowGainInputs(batStatus) : [];
+            for (let i = 0; i < 6; i += 1) {
+                const low = inputs.indexOf(i + 1) >= 0;
+                miniMeters[i].track.classList.toggle('low-gain', low);
+                meters[i].cell.classList.toggle('low-gain', low);
+                const text = low ? TEXT.lowGain : '';
+                if (meters[i].path.textContent !== text) meters[i].path.textContent = text;
+            }
+            gainNote.hidden = inputs.length === 0;
+            const numbers = inputs.join(', ');
+            if (gainNoteInputs.data !== numbers) gainNoteInputs.data = numbers;
+            const name = TEXT.miniMeters(inputs);
+            if (element('bt-mini-meters').getAttribute('aria-label') !== name) element('bt-mini-meters').setAttribute('aria-label', name);
         }
 
         function showApp() {
@@ -690,6 +731,7 @@
             });
             /* The waterfall's strip in the bar is the bat firmware's, like the waterfall. */
             element('bt-bar').classList.toggle('no-bat', !present);
+            showLowGain();
             showVolume();
             askForStream();
         }

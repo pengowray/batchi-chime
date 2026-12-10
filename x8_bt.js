@@ -67,6 +67,9 @@
     /* From this build, BAT.VOLUME also takes VOLUME_MUTED, and the X8 reports it back. Not
        used with a real X8 yet. */
     const MUTE_BUILD = 316;
+    /* From this build the bat status says which of inputs 3 to 6 have two gain paths, and
+       which of them have been on the low-gain path. Not used with a real X8 yet. */
+    const GAIN_PATH_BUILD = 317;
     /* The first build that answers BAT.CODE_ASK. Not used with a real X8 yet. */
     const CODE_ASK_BUILD = 315;
     /* The X8's answers to BAT.CODE_ASK. OFF: the X8's Remote code switch is off, so it has no
@@ -666,6 +669,14 @@
         return asker;
     }
 
+    /* The numbers of the inputs (3 to 6) that this 'bat-status' says have been on their
+       low-gain path since the status before it. An input counts only while it has two gain
+       paths. Empty for no status and for a build before GAIN_PATH_BUILD. */
+    function lowGainInputs(status) {
+        if (!status || status.type !== 'bat-status' || status.build < GAIN_PATH_BUILD) return [];
+        return [3, 4, 5, 6].filter(function (input, i) { return status.gainPaths[i] && status.lowGain[i]; });
+    }
+
     /* Asks for every bat setting. The X8 answers with a 'bat-settings' packet and then a
        'bat-offered' packet, and with the same two after a set. */
     function batSettings() {
@@ -841,7 +852,13 @@
                     /* The latest command's result code (0 for none yet), a count that goes up
                        by 1 with each result and wraps at 256, and the listening mode that a
                        result 12 or 13 is about. */
-                    result: bytes[10], resultCount: bytes[11], resultMode: bytes[12]
+                    result: bytes[10], resultCount: bytes[11], resultMode: bytes[12],
+                    /* Inputs 3 to 6 each have two paths into the X8: high gain, and low gain
+                       for loud sound. For inputs 3, 4, 5 and 6 in that order: whether the
+                       input has been on its low-gain path since the last status reply, and
+                       whether it has two paths now. All false before GAIN_PATH_BUILD. */
+                    lowGain: [0, 1, 2, 3].map(function (bit) { return (bytes[13] >> bit & 1) === 1; }),
+                    gainPaths: [4, 5, 6, 7].map(function (bit) { return (bytes[13] >> bit & 1) === 1; })
                 };
             }
             /* Not accepted means BAT DETECTOR is not open on the X8. */
@@ -1356,6 +1373,7 @@
         PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
+        GAIN_PATH_BUILD: GAIN_PATH_BUILD, lowGainInputs: lowGainInputs,
         CODE_ASK_BUILD: CODE_ASK_BUILD, CODE_ASK: CODE_ASK, CODE_ASK_EVERY_MS: CODE_ASK_EVERY_MS, CODE_ASK_FOR_MS: CODE_ASK_FOR_MS,
         askForCode: askForCode, codeAskNumber: codeAskNumber, codeAskOffered: codeAskOffered, codeAsker: codeAsker,
         MUTE_BUILD: MUTE_BUILD, VOLUME_MUTED: VOLUME_MUTED, volumeDownMost: volumeDownMost,

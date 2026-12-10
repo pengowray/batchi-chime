@@ -157,7 +157,8 @@ test('a UTC offset west of Greenwich is a negative 16-bit number', () => {
 
 test('bat replies are read, and a refused status request names its message number', () => {
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 40 01 2a 01 03 0c 07 03 00')),
-        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, backlightOff: false, mode: 3, result: 12, resultCount: 7, resultMode: 3 });
+        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, backlightOff: false, mode: 3, result: 12, resultCount: 7, resultMode: 3,
+            lowGain: [false, false, false, false], gainPaths: [false, false, false, false] });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 01 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: true });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 00 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: false });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 42 a0 02 bf ed b0 1f 45 03')), { type: 'bat-location' });
@@ -1167,5 +1168,46 @@ test('with the fake X8: PRE REC on turns REC PAUSE on, and REC PAUSE off turns P
         assert.ok(await until(() => (latestSetting(packets, 'recPause') || [])[0] === 0, 1000));
         assert.equal(await ask('preRec'), 0);
         assert.equal(await ask('autoRec'), 0);
+    });
+});
+
+test('B317: the bat status says which of inputs 3 to 6 have two gain paths and which have been on low gain', () => {
+    // Byte 13 is 0x35: inputs 3 and 4 have two paths; inputs 3 and 5 have their low-gain bit set.
+    const status = B.parse(bytes('44 52 30 20 42 40 01 3d 01 01 00 00 00 35'));
+    assert.equal(status.build, 317);
+    assert.deepEqual(status.gainPaths, [true, true, false, false]);
+    assert.deepEqual(status.lowGain, [true, false, true, false]);
+    // Input 5 has no second path now, so its bit does not count.
+    assert.deepEqual(B.lowGainInputs(status), [3]);
+    assert.deepEqual(B.lowGainInputs(B.parse(bytes('44 52 30 20 42 40 01 3d 01 01 00 00 00 ff'))), [3, 4, 5, 6]);
+    assert.deepEqual(B.lowGainInputs(B.parse(bytes('44 52 30 20 42 40 01 3d 01 01 00 00 00 f0'))), []);
+    // B316 never sets the byte; if it did, the page would not read it.
+    assert.deepEqual(B.lowGainInputs(B.parse(bytes('44 52 30 20 42 40 01 3c 01 01 00 00 00 ff'))), []);
+    assert.deepEqual(B.lowGainInputs(null), []);
+});
+
+test('B317, with the fake X8: FakeX8.lowGain shows in the next status reply, and build 316 reports nothing', async () => {
+    const statusOf = async (link, packets) => {
+        packets.length = 0;
+        await link.send(B.batStatus());
+        assert.ok(await until(() => packets.some((packet) => packet.type === 'bat-status'), 1000));
+        return packets.find((packet) => packet.type === 'bat-status');
+    };
+    await withFakeX8('?fake-x8&fake-x8-build=317', async ({ fake, link, packets }) => {
+        assert.deepEqual((await statusOf(link, packets)).gainPaths, [true, true, false, false]);
+        assert.deepEqual(B.lowGainInputs(await statusOf(link, packets)), []);
+        fake.lowGain = 0b0110;
+        // Input 5 has one path on the fake, so only input 4 counts.
+        assert.deepEqual(B.lowGainInputs(await statusOf(link, packets)), [4]);
+        fake.gainPaths = 0b1111;
+        assert.deepEqual(B.lowGainInputs(await statusOf(link, packets)), [4, 5]);
+        fake.lowGain = 0;
+        assert.deepEqual(B.lowGainInputs(await statusOf(link, packets)), []);
+    });
+    await withFakeX8('?fake-x8&fake-x8-build=316', async ({ fake, link, packets }) => {
+        fake.lowGain = 0b0001;
+        const status = await statusOf(link, packets);
+        assert.deepEqual(status.gainPaths, [false, false, false, false]);
+        assert.deepEqual(B.lowGainInputs(status), []);
     });
 });
