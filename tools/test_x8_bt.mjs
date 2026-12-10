@@ -1309,3 +1309,16 @@ test('B317, with the fake X8: power off is refused as unknown with the Remote co
         assert.equal(fake.powerOffAsks, 0);
     });
 });
+
+test('Listen to counts as the one input choice offered, when the X8 reports a choice it keeps for two inputs', () => {
+    // One input on, with the mix: the X8 offers the three mixes and the first input.
+    assert.equal(B.listenInEffect(3, { listen: [0, 1, 2, 4] }), 4);
+    assert.equal(B.listenInEffect(5, { listen: [4] }), 4);
+    // An offered choice, a mix, and two inputs with every choice offered stay as they are.
+    assert.equal(B.listenInEffect(4, { listen: [0, 1, 2, 4] }), 4);
+    assert.equal(B.listenInEffect(1, { listen: [4] }), 1);
+    assert.equal(B.listenInEffect(3, { listen: [0, 1, 2, 3, 4, 5] }), 3);
+    // No input choice offered, or nothing known about what is offered.
+    assert.equal(B.listenInEffect(3, { listen: [0, 1, 2] }), 3);
+    assert.equal(B.listenInEffect(3, null), 3);
+});

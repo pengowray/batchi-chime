@@ -6,7 +6,9 @@
    gives and the values of the bat settings at the time it was saved, by the settings'
    numbers (x8_bt.js: BAT_SETTING). They are kept in localStorage under one key, as the
    remembered X8s are (x8_devices.js). A browser that refuses storage still gets a working
-   list, which lasts until the page is closed. tools/test_x8_favourites.mjs tests this file. */
+   list, which lasts until the page is closed. The page can be open in two tabs at once:
+   each tab reads the stored list again before it changes it, and takes the other tab's
+   changes when the browser reports them. tools/test_x8_favourites.mjs tests this file. */
 (function (root) {
     const STORAGE_KEY = 'x8-bat-favourites';
     const NAME_LENGTH = 30;
@@ -62,16 +64,70 @@
         return result;
     }
 
-    /* Opens the list kept in `storage` (localStorage, or null for none). */
-    function open(storage) {
-        let stored = null;
-        try {
-            stored = storage ? storage.getItem(STORAGE_KEY) : null;
-        } catch (error) {
-            /* Private windows can refuse storage. */
-        }
-        let state = read(stored);
+    /* What Undo of an Apply does. `numbers` are the settings that Undo covers. `before`,
+       `after` and `current` are the X8's values before the Apply, after it, and now, all by
+       setting number. `unsure` is the number of a setting that was asked for and got no
+       answer, so that nobody knows whether the X8 changed it, or null.
+       `settable(number, value)` says whether this X8 can be set to that value now.
+       Returns { targets, unset, since }:
+         targets  [{ number, to }], lowest number first: each setting that the Apply
+                  changed and that still has the value the Apply left, with its value from
+                  before, and the unsure setting
+         unset    the numbers of such settings that this X8 cannot be set back to now
+         since    the numbers of the settings that the Apply changed and that were changed
+                  again after it, on the page or on the X8, to a value other than the one
+                  from before. Undo leaves them alone.
+       A setting that the Apply left alone is in none of the three. */
+    function undoPlan(numbers, before, after, current, settable, unsure) {
+        const result = { targets: [], unset: [], since: [] };
+        numbers.filter(function (number, i) { return numbers.indexOf(number) === i; }).sort(function (a, b) { return a - b; }).forEach(function (number) {
+            const moved = after[number] !== before[number] && current[number] === after[number];
+            if (before[number] === undefined) return;
+            if (!moved && number !== unsure) {
+                if (after[number] !== before[number] && current[number] !== before[number]) result.since.push(number);
+                return;
+            }
+            if (settable(number, before[number])) result.targets.push({ number: number, to: before[number] });
+            else result.unset.push(number);
+        });
+        return result;
+    }
+
+    /* Opens the list kept in `storage` (localStorage, or null for none). `events` is where
+       the browser reports another tab's change to the storage (the window), or null. */
+    function open(storage, events) {
+        const stored = function () {
+            try {
+                return storage ? storage.getItem(STORAGE_KEY) : null;
+            } catch (error) {
+                /* Private windows can refuse storage. */
+                return undefined;
+            }
+        };
+        let state = read(stored());
         const listeners = [];
+
+        /* False once the storage has refused to take the list: the list in memory is then
+           the only complete one. */
+        let storing = true;
+
+        /* Takes the stored list again, which another tab may have changed. Without
+           storage the list in memory is the only one, and stays. An id is never used twice. */
+        function reload() {
+            const text = stored();
+            if (!storage || !storing || text === undefined) return;
+            const next = read(text);
+            next.nextId = Math.max(next.nextId, state.nextId);
+            state = next;
+        }
+        if (storage && events && typeof events.addEventListener === 'function') {
+            events.addEventListener('storage', function (event) {
+                /* A key of null is the whole storage cleared. */
+                if (event.key !== STORAGE_KEY && event.key !== null) return;
+                reload();
+                listeners.forEach(function (listener) { listener(); });
+            });
+        }
 
         function text() {
             return JSON.stringify({ favourites: state.favourites });
@@ -82,6 +138,7 @@
                 if (storage) storage.setItem(STORAGE_KEY, text());
             } catch (error) {
                 /* The list still works for this visit. */
+                storing = false;
             }
             listeners.forEach(function (listener) { listener(); });
         }
@@ -109,6 +166,7 @@
         function save(name, values) {
             const trimmed = String(name).trim().slice(0, NAME_LENGTH);
             if (trimmed === '') return null;
+            reload();
             const known = findByName(trimmed);
             if (known) {
                 known.values = cleanValues(values);
@@ -125,6 +183,7 @@
         /* True when the favourite now has the name. False for an empty name, and for a name
            that another favourite has. */
         function rename(id, name) {
+            reload();
             const favourite = find(id);
             const trimmed = String(name).trim().slice(0, NAME_LENGTH);
             if (!favourite || trimmed === '') return false;
@@ -136,6 +195,7 @@
         }
 
         function remove(id) {
+            reload();
             const at = state.favourites.findIndex(function (favourite) { return favourite.id === id; });
             if (at < 0) return;
             state.favourites.splice(at, 1);
@@ -143,7 +203,8 @@
         }
 
         /* snapshot() gives the whole list as text, and restore(text) puts that list back:
-           for undoing a delete, or a save over a favourite of the same name. */
+           for undoing a delete, or a save over a favourite of the same name. It replaces
+           the stored list, with whatever another tab has changed since the snapshot. */
         function restore(snapshot) {
             const next = read(snapshot);
             next.nextId = Math.max(next.nextId, state.nextId);
@@ -161,5 +222,5 @@
         };
     }
 
-    root.X8Favourites = { STORAGE_KEY: STORAGE_KEY, NAME_LENGTH: NAME_LENGTH, read: read, changes: changes, open: open };
+    root.X8Favourites = { STORAGE_KEY: STORAGE_KEY, NAME_LENGTH: NAME_LENGTH, read: read, changes: changes, undoPlan: undoPlan, open: open };
 }(typeof window === 'undefined' ? globalThis : window));

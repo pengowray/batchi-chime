@@ -688,6 +688,17 @@
         return [N.LOWEST_BAT_CALL, N.AUTO_VOLUME, N.HET_TUNING, N.FD_DIVISION, N.TE_FACTOR].indexOf(number) >= 0;
     }
 
+    /* Listen to as the X8 plays it. The values 3, 4 and 5 are both inputs, the first and the
+       second. With one input on, the X8 still reports the choice it keeps for two inputs
+       (say 3) and offers only the one input (4); a set to 4 then changes nothing. So a
+       reported input choice that is not offered counts as the one input choice that is
+       offered. Any other value is returned as it is. `offered` is the 'bat-offered' packet. */
+    function listenInEffect(value, offered) {
+        if (!offered || value < 3 || value > 5 || offered.listen.indexOf(value) >= 0) return value;
+        const inputs = offered.listen.filter(function (choice) { return choice >= 3 && choice <= 5; });
+        return inputs.length === 1 ? inputs[0] : value;
+    }
+
     /* The numbers of the inputs (3 to 6) that this 'bat-status' says have been on their
        low-gain path since the status before it. An input counts only while it has two gain
        paths. Empty for no status and for a build before GAIN_PATH_BUILD. */
@@ -1401,7 +1412,7 @@
         TRACK_GAINS: TRACK_GAINS, TRACK_GAIN_LIMITS: TRACK_GAIN_LIMITS, setTrackGains: setTrackGains,
         BAT_KIND: BAT_KIND, WATERFALL: WATERFALL, batStream: batStream,
         SETTINGS_BUILD: SETTINGS_BUILD, BAT_SETTING: BAT_SETTING, LOWEST_BAT_CALLS: LOWEST_BAT_CALLS, FD_DIVISIONS: FD_DIVISIONS, TE_FACTORS: TE_FACTORS,
-        PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS, batSettingSettable: batSettingSettable,
+        PITCH_FACTOR_BUILD: PITCH_FACTOR_BUILD, PITCH_FACTORS: PITCH_FACTORS, batSettingSettable: batSettingSettable, listenInEffect: listenInEffect,
         batSettings: batSettings, setBatSetting: setBatSetting, cpuTest: cpuTest, startCpuTest: startCpuTest, stopCpuTest: stopCpuTest,
         PICTURE_BUILD: PICTURE_BUILD, UART_FIX_BUILD: UART_FIX_BUILD, DELETE_CODE_BUILD: DELETE_CODE_BUILD,
         POWER_OFF_BUILD: POWER_OFF_BUILD, powerOff: powerOff,

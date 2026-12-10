@@ -137,3 +137,65 @@ test('changes lists the settings that differ, lowest number first, and the ones 
     });
     assert.deepEqual(F.changes({ 3: 0, 4: 0 }, current, settable), { changes: [], skipped: [] });
 });
+
+test('two open copies of the page keep each other\'s favourites, and give them different ids', () => {
+    const kept = storage();
+    const first = F.open(kept);
+    const second = F.open(kept);
+    first.save('Survey', { 3: 1 });
+    second.save('Demo', { 3: 0 });
+    assert.deepEqual(kept.stored().favourites.map((favourite) => [favourite.id, favourite.name]), [[1, 'Survey'], [2, 'Demo']]);
+    // The first copy still shows its old list, and its next change is made to the stored one.
+    assert.equal(first.rename(1, 'Demo'), false);
+    first.remove(1);
+    assert.deepEqual(kept.stored().favourites.map((favourite) => favourite.name), ['Demo']);
+    assert.deepEqual(names(first), ['Demo']);
+    // An id that was given out is not given again.
+    second.remove(2);
+    assert.equal(first.save('Later', {}).favourite.id, 3);
+});
+
+test('a change that the browser reports from another tab is taken, and the listeners are told', () => {
+    const kept = storage();
+    let report = null;
+    const store = F.open(kept, { addEventListener: (type, listener) => { if (type === 'storage') report = listener; } });
+    let told = 0;
+    store.onChange(() => { told += 1; });
+    F.open(kept).save('Survey', { 3: 1 });
+    report({ key: 'something-else' });
+    assert.deepEqual([names(store), told], [[], 0]);
+    report({ key: F.STORAGE_KEY });
+    assert.deepEqual([names(store), told], [['Survey'], 1]);
+});
+
+test('a storage that reads and refuses to write does not empty the list', () => {
+    const store = F.open({ getItem: () => null, setItem: () => { throw new Error('full'); } });
+    store.save('Survey', { 3: 1 });
+    store.save('Demo', { 3: 0 });
+    assert.deepEqual(names(store), ['Survey', 'Demo']);
+});
+
+test('undoPlan sets back what the Apply changed and what still has the value the Apply left', () => {
+    const before = { 3: 0, 4: 0, 33: 1, 34: 3, 35: 450, 36: 20 };
+    const after = { 3: 1, 4: 1, 33: 2, 34: 0, 35: 450, 36: 25 };
+    const all = () => true;
+    // Setting 4 was changed again after the Apply, and 35 was never changed by it.
+    assert.deepEqual(F.undoPlan([33, 3, 4, 35, 36, 3], before, after, { 3: 1, 4: 0, 33: 2, 34: 0, 35: 520, 36: 25 }, all, null), {
+        targets: [{ number: 3, to: 0 }, { number: 33, to: 1 }, { number: 36, to: 20 }], unset: [], since: []
+    });
+    // Setting 33 was changed after the Apply to a third value: Undo leaves it and names it.
+    assert.deepEqual(F.undoPlan([3, 33], before, after, { 3: 1, 33: 0 }, all, null), { targets: [{ number: 3, to: 0 }], unset: [], since: [33] });
+    // 35 was moved by hand to a value, then the Apply left it: still not undone.
+    assert.deepEqual(F.undoPlan([35], before, after, { 35: 450 }, all, null), { targets: [], unset: [], since: [] });
+    // A setting already set back by a stopped Undo is not set again.
+    assert.deepEqual(F.undoPlan([3, 33], before, after, { 3: 0, 33: 2 }, all, null).targets, [{ number: 33, to: 1 }]);
+});
+
+test('undoPlan names the settings that cannot be set back, and includes the one that got no answer', () => {
+    const before = { 3: 0, 34: 3, 33: 1 };
+    const after = { 3: 1, 34: 0, 33: 1 };
+    const settable = (number, value) => !(number === 34 && value === 3);
+    assert.deepEqual(F.undoPlan([3, 34], before, after, { 3: 1, 34: 0, 33: 1 }, settable, null), { targets: [{ number: 3, to: 0 }], unset: [34], since: [] });
+    // 33 was asked for and got no answer: the page's value for it may be old.
+    assert.deepEqual(F.undoPlan([3, 33], before, after, { 3: 1, 33: 1 }, settable, 33).targets, [{ number: 3, to: 0 }, { number: 33, to: 1 }]);
+});

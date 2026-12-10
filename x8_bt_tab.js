@@ -43,10 +43,12 @@
         levelRows: ['Inputs', 'Tracks'],
         /* Beside the bar of an input that is on its low-gain path, as the X8's own screen says it. */
         lowGain: 'low gain',
-        /* Under those words in the bar that stays in view: which inputs. All four are
-           written as a range, so the line stays short enough to fit beside Recording. */
+        /* Under those words in the bar that stays in view: the inputs' numbers. The line
+           has to be no wider than the words low gain, or the bar's top row does not fit a
+           360 px phone while it says Recording. So it has numbers only, and all four are
+           written as a range. The bars' name for a screen reader has the full sentence. */
         lowGainInputs: function (inputs) {
-            return inputs.length === 0 ? '' : inputs.length === 1 ? 'input ' + inputs[0] : inputs.length === 4 ? 'inputs 3 to 6' : 'inputs ' + inputs.join(', ');
+            return inputs.length === 4 ? '3 to 6' : inputs.join(', ');
         },
         /* The name of the level bars in the bar that stays in view, for a screen reader. */
         miniMeters: function (inputs) {
@@ -227,12 +229,17 @@
         /* One connection's state. `link` is null when not connected. */
         let link = null;
         let linkState = 'none'; /* none, connecting, connected, reconnecting, lost, off, failed, unreached, no-bluetooth */
-        /* Power off: `powerAsking` while the question is shown. `poweringOff` from the X8's
-           answer that it was told to power off until the connection ends, which then is
-           the X8 turning off (linkState 'off') and is not tried again, or until
-           POWER_OFF_WAIT_MS have passed with the X8 still connected. */
+        /* Power off: `powerAsking` while the question is shown, and `powerSending` from the
+           request until its answer or REPLY_WAIT_MS. `poweringOff` from the X8's answer that
+           it took the request, at the clock time `powerAcceptedAt`, until the connection
+           ends or POWER_OFF_WAIT_MS have passed with the X8 still connected. The answer
+           does not prove that the X8 turns off: a pop-up on its screen can take the press.
+           So only a connection that ends within POWER_OFF_WAIT_MS of the answer, with the
+           page in view, is taken as the X8 turning off (linkState 'off'). */
         let powerAsking = false;
+        let powerSending = false;
         let poweringOff = false;
+        let powerAcceptedAt = 0;
         let powerTimer = null;
         /* A connection that dropped by itself is opened again without a press: Chrome on a phone
            ends a page's connection whenever the page is hidden. True from the drop until the X8
@@ -534,7 +541,7 @@
 
         /* BAT DETECTOR's own settings and its CPU test (x8_bt_bat_settings.js). While the test
            runs nothing else is asked of the X8. */
-        const batSettings = window.X8BluetoothBatSettings.setUp(element('bt-tuning'), element('bt-bat-settings'), request, function () { show(); }, element('bt-headphones'));
+        const batSettings = window.X8BluetoothBatSettings.setUp(element('bt-tuning'), element('bt-bat-settings'), request, function () { show(); }, element('bt-headphones'), function () { return connectedId; });
 
         /* Bat firmware with bat settings (B303) says what its Mute while recording switch is,
            so Headphones while recording is that switch, as Muted or Playing (x8_bt_bat_settings.js).
@@ -762,7 +769,7 @@
                 : !batStatus.codeNeeded ? TEXT.powerOffNeedsCode : batSettings.testing() ? TEXT.powerOffTesting : '';
             if (powerReason !== '') powerAsking = false;
             element('bt-power-off').hidden = powerAsking;
-            element('bt-power-off').disabled = powerReason !== '' || poweringOff;
+            element('bt-power-off').disabled = powerReason !== '' || poweringOff || powerSending;
             element('bt-power-reason').hidden = powerReason === '';
             setText('bt-power-reason', powerReason);
             element('bt-power-confirm').hidden = !powerAsking;
@@ -863,6 +870,17 @@
                 batStatus = parsed;
                 batSettings.show(parsed);
                 show();
+                /* The Remote code switch was turned on during this connection, or the
+                   first status request got no answer: the X8 now reads nothing but a
+                   status request and the code, so the code is sent as on connecting.
+                   start() begins the regular requests again once the X8 has taken it. */
+                if (lock === 'open' && parsed.locked) {
+                    clearInterval(statusTimer);
+                    unlock(session);
+                }
+            } else if (parsed.type === 'bat-power-off') {
+                /* Also here, so that an answer later than powerOff() waits still counts. */
+                if (parsed.accepted) powerOffAccepted();
             } else if (parsed.type === 'refused' && parsed.classByte === B.CLASS.BUTTON) {
                 const name = TEXT.buttonName(Object.keys(B.BUTTON).find(function (key) { return B.BUTTON[key] === parsed.number; }) || 'Button');
                 setText('bt-button-status', TEXT.refused(name, parsed.reason));
@@ -892,6 +910,7 @@
             volumePending = 0;
             busy = false;
             powerAsking = false;
+            powerSending = false;
             poweringOff = false;
             clearTimeout(powerTimer);
             sayPower('');
@@ -1078,13 +1097,16 @@
                     /* This also follows a pressed Disconnect, which has moved the session on. */
                     disconnected: function () {
                         if (mine !== session) return;
-                        /* The X8 was told to power off: this is the X8 turning off, so it
-                           is not an error and nothing tries to connect again. A host that
-                           keeps the connection itself is told to stop too. */
-                        if (poweringOff) {
+                        /* Within POWER_OFF_WAIT_MS of the X8's answer that it took Power off,
+                           this is taken as the X8 turning off: it is not an error and this
+                           page does not try to connect again. A host that keeps the
+                           connection itself (the Android app) is not told to stop, so it
+                           finds the X8 again if the X8 stayed on. A hidden page gets the
+                           ordinary path, because Chrome on a phone ends a hidden page's
+                           connection whether or not the X8 turned off. */
+                        if (poweringOff && Date.now() - powerAcceptedAt < POWER_OFF_WAIT_MS && !document.hidden) {
                             reconnectWanted = false;
                             endLink('off');
-                            if (B.onUserDisconnect) B.onUserDisconnect();
                             return;
                         }
                         const answered = lock !== 'checking';
@@ -1197,31 +1219,44 @@
             element('bt-power-status').classList.toggle('error', Boolean(isError));
         }
 
-        /* Power off, after the question was answered with Power off. */
+        /* The X8 answered that it took Power off. The answer reaches this twice when it is
+           in time: from onPacket and from powerOff(). */
+        function powerOffAccepted() {
+            if (poweringOff) return;
+            const mine = session;
+            poweringOff = true;
+            powerAcceptedAt = Date.now();
+            powerAsking = false;
+            sayPower(TEXT.poweringOff);
+            clearTimeout(powerTimer);
+            powerTimer = setTimeout(function () {
+                if (mine !== session) return;
+                poweringOff = false;
+                sayPower(TEXT.powerOffStayed, true);
+                show();
+            }, POWER_OFF_WAIT_MS);
+            show();
+        }
+
+        /* Power off, after the question was answered with Power off. One request at a time. */
         async function powerOff() {
-            if (!link || poweringOff) return;
+            if (!link || poweringOff || powerSending) return;
             const mine = session;
             powerAsking = false;
+            powerSending = true;
             sayPower(TEXT.waiting(TEXT.powerOffName));
             show();
             const reply = await request(B.powerOff(), settingReply('bat-power-off', B.BAT.POWER_OFF), REPLY_WAIT_MS);
             if (mine !== session) return;
+            powerSending = false;
             if (reply === null) sayPower(TEXT.noAnswer(TEXT.powerOffName), true);
             else if (reply.type === 'refused') sayPower(TEXT.refused(TEXT.powerOffName, reply.reason), true);
             else if (!reply.accepted) sayPower(TEXT.powerOffBusy, true);
-            else {
-                poweringOff = true;
-                sayPower(TEXT.poweringOff);
-                powerTimer = setTimeout(function () {
-                    if (mine !== session) return;
-                    poweringOff = false;
-                    sayPower(TEXT.powerOffStayed, true);
-                    show();
-                }, POWER_OFF_WAIT_MS);
-            }
+            else powerOffAccepted();
             show();
         }
         element('bt-power-off').addEventListener('click', function () {
+            if (poweringOff || powerSending) return;
             powerAsking = true;
             sayPower('');
             show();
