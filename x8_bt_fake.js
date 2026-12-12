@@ -7,6 +7,8 @@
                            &fake-x8-build=316 for one whose volume can be muted,
                            &fake-x8-build=317 for one that reports low gain, and that
                            powers off when asked with ?fake-x8=locked)
+ &fake-x8-page=open     a settings page is open in MANUAL: the status says so, and the
+                           fake ignores REC and HOME (FakeX8.pageOpen switches it)
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -34,6 +36,7 @@
     /* B312 took out the Older COMB switch, and its COMB tuning reads as 0 from then on. */
     const OLDER_COMB_GONE_BUILD = 312;
     const phoneScreen = new URLSearchParams(location.search).get('fake-x8-phone-screen');
+    const pageOpen = new URLSearchParams(location.search).get('fake-x8-page') === 'open';
 
     const fake = {
         firmware: kind === 'stock' || kind === 'silent' ? kind : 'bat',
@@ -47,6 +50,9 @@
         touches: [],
         dropPictures: 0,
         screenOpen: true,
+        /* A settings page is open in MANUAL. A real X8 ignores REC then; whether it ignores
+           HOME is not known, and the fake ignores both. */
+        pageOpen: pageOpen,
         mode: 1,
         /* The result code for the next bat command, in place of the fake's own choice. */
         nextResult: null,
@@ -491,7 +497,7 @@
         }
         function sendBatStatus() {
             const flags = (fake.screenOpen ? 1 : 0) | (locked() ? 2 : 0) | (fake.code ? 4 : 0)
-                | (fake.lightOff && fake.build >= B.PHONE_VOLUME_BUILD ? 0x10 : 0);
+                | (fake.lightOff && fake.build >= B.PHONE_VOLUME_BUILD ? 0x10 : 0) | (fake.pageOpen ? 0x20 : 0);
             const paths = fake.build >= B.GAIN_PATH_BUILD ? (fake.lowGain & 0x0f) | (fake.gainPaths & 0x0f) << 4 : 0;
             toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, flags, fake.mode, result, resultCount, resultMode, paths]));
         }
@@ -591,6 +597,7 @@
                 sendCounter();
                 return true;
             }
+            if (fake.pageOpen && (number === B.BUTTON.REC || number === B.BUTTON.HOME)) return true;
             if (number === B.BUTTON.REC) setTransport(transport === 0x82 ? 0x81 : transport === 0x81 ? 0x81 : 0x82);
             else if (number === B.BUTTON.HOME) setTransport(0x10);
             else if (number === B.BUTTON.PLAY) setTransport(transport === 0x11 ? 0x12 : 0x11);
@@ -602,6 +609,9 @@
             const C = B.BAT_COMMAND;
             if (command === C.START) {
                 if (transport === 0x81) return 2;
+                /* As the bat firmware up to B317 does: a refusal when stopped, and no
+                   response from the recorder in standby, where it presses REC. */
+                if (fake.pageOpen) return transport === 0x82 ? 7 : 6;
                 setTransport(0x81);
                 return 1;
             }
@@ -1109,7 +1119,7 @@
 
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
-           screenOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
+           screenOpen, pageOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
            needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall, lowGain, gainPaths, poweredOff, powerOffMs, powerOffBusy, powerOffStays. FakeX8.give()
            presses the button that gives the Remote code. */
         fake.drop = close;

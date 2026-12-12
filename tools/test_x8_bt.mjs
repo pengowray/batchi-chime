@@ -157,8 +157,9 @@ test('a UTC offset west of Greenwich is a negative 16-bit number', () => {
 
 test('bat replies are read, and a refused status request names its message number', () => {
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 40 01 2a 01 03 0c 07 03 00')),
-        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, backlightOff: false, mode: 3, result: 12, resultCount: 7, resultMode: 3,
+        { type: 'bat-status', build: 298, screenOpen: true, locked: false, codeNeeded: false, playbackOpen: false, backlightOff: false, pageOpen: false, mode: 3, result: 12, resultCount: 7, resultMode: 3,
             lowGain: [false, false, false, false], gainPaths: [false, false, false, false] });
+    assert.equal(B.parse(bytes('44 52 30 20 42 40 01 3e 21 03 0c 07 03 00')).pageOpen, true);
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 01 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: true });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 41 00 00 00 00 00 00 00 00')), { type: 'bat-command', accepted: false });
     assert.deepEqual(B.parse(bytes('44 52 30 20 42 42 a0 02 bf ed b0 1f 45 03')), { type: 'bat-location' });
@@ -1004,6 +1005,33 @@ test('B315, with the fake X8: the given code is stored on the selected X8, and o
         const asks = fake.codeAsks.length;
         await wait(120);
         assert.equal(fake.codeAsks.length, asks);
+    });
+});
+
+test('with a settings page open in MANUAL, the fake X8 says so, ignores REC and HOME, and refuses a start', async () => {
+    await withFakeX8('?fake-x8&fake-x8-page=open', async ({ fake, link, packets }) => {
+        const last = (type) => packets.filter((parsed) => parsed.type === type).pop();
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.equal(last('bat-status').pageOpen, true);
+        assert.equal(fake.press(B.BUTTON.REC), true);
+        await wait(100);
+        assert.equal(packets.some((parsed) => parsed.type === 'transport' && parsed.state === 'standby'), false);
+        const before = last('bat-status').resultCount;
+        fake.resultDelayMs = 10;
+        await link.send(B.batCommand(B.BAT_COMMAND.START, 0, new Date()));
+        await wait(100);
+        packets.length = 0;
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.notEqual(last('bat-status').resultCount, before);
+        assert.equal(last('bat-status').result, 6);
+
+        fake.pageOpen = false;
+        packets.length = 0;
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.equal(last('bat-status').pageOpen, false);
     });
 });
 

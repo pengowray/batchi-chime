@@ -108,6 +108,14 @@
             return 'Message on the X8\u2019s screen: ' + (words || text) + (question ? '. Answer it on the X8.' : '');
         },
         screenClosed: 'BAT DETECTOR is not open on the X8: open it to use the bat commands.',
+        /* The X8 reports a settings page open in MANUAL under the bat screen: its inputs are
+           muted and it ignores REC. */
+        pageOpen: 'A MANUAL settings page is open on the X8: BAT DETECTOR has no sound and cannot record or go into standby. On the X8, press PLAY, close the page, then press PLAY again.',
+        /* Standby or Stop pressed, and the recorder is where it was 3 s later. `pageOpen` is
+           true when the X8 reports a settings page open in MANUAL. */
+        standbyNotTaken: function (name, pageOpen) { return name + ': did not start. ' + (pageOpen ? 'A MANUAL settings page is open on the X8: ' : 'If a MANUAL settings page is open on the X8, ') + 'press PLAY, close the page, then press PLAY again.'; },
+        stopNotTaken: function (name, pageOpen) { return name + ': the X8 is still in standby. ' + (pageOpen ? 'A MANUAL settings page is open on the X8: press PLAY, close the page, press PLAY again, then try ' + name + ' again.'
+                : 'Try again. If that fails, check for an open MANUAL settings page (press PLAY on the X8).'); },
         mode: function (name) { return 'Listening mode ' + name; },
         locating: function (name) { return name + ': getting this device’s location…'; },
         waiting: function (name) { return name + ': sent, waiting for the X8…'; },
@@ -147,7 +155,7 @@
         3: { text: 'Recording stopped.' },
         4: { text: 'The X8 was already stopped.' },
         5: { text: 'Cannot start: recording guide is on. Turn it off in MANUAL.', error: true },
-        6: { text: 'Cannot start: MANUAL settings page is open on the X8. Press PLAY, close it.', error: true },
+        6: { text: 'Cannot start: a MANUAL settings page is open on the X8. Press PLAY, close the page, then press PLAY again.', error: true },
         7: { text: 'The X8’s recorder did not respond within 5 s.', error: true },
         8: { text: 'Unknown command. Update the bat firmware on the X8.', error: true },
         9: { text: 'X8 clock set.' },
@@ -190,6 +198,9 @@
     /* From a stop to the press of REC for standby: longer than the 1 s after which the bat
        firmware presses REC itself when the mix is muted while stopped. */
     const STANDBY_AFTER_STOP_MS = 2500;
+    /* A press of REC for Standby, or of STOP to leave standby, that leaves the recorder in the
+       same state after this long was not taken. */
+    const PRESS_OUTCOME_MS = 3000;
     const element = function (id) { return document.getElementById(id); };
 
     function setUp(shared) {
@@ -751,8 +762,10 @@
                     : !batStatus.screenOpen && !batStatus.playbackOpen && appName === 'MANUAL');
                 screenButton.setAttribute('aria-pressed', String(open));
             });
-            const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
+            const pageOpen = present && batStatus.screenOpen && batStatus.pageOpen;
+            const note = present && !batStatus.screenOpen ? TEXT.screenClosed : pageOpen ? TEXT.pageOpen : '';
             element('bt-bat-note').hidden = note === '';
+            element('bt-bat-note').classList.toggle('error', pageOpen);
             setText('bt-bat-note', note);
             /* The X8 runs the bat commands only while BAT DETECTOR is open. The buttons that
                open it stay on. */
@@ -1332,7 +1345,10 @@
                 const status = await askBatStatus();
                 if (mine !== session) return;
                 if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
-                    const result = RESULTS[status.result];
+                    /* With a settings page open in MANUAL, a start from standby ends with
+                       the recorder not responding: the X8 ignores the REC press. */
+                    const pageBlocked = status.result === 7 && status.pageOpen && number === B.BAT_COMMAND.START;
+                    const result = RESULTS[pageBlocked ? 6 : status.result];
                     if (!result) {
                         finish(TEXT.unknownResult(status.result), true);
                         return;
@@ -1427,17 +1443,30 @@
         element('bt-start').addEventListener('click', function () {
             command(element('bt-start').textContent, C.START, muteSwitchKnown() ? 0 : shared.muteChoice());
         });
-        /* One press of an X8 button for a recorder button, with the result in the commands' line. */
-        function pressFor(name, key) {
+        /* One press of an X8 button for a recorder button, with the result in the commands'
+           line. The X8 answers a press only by refusing it, so a press that it ignores, as it
+           ignores REC while a settings page is open in MANUAL, shows only as no change of
+           the recorder's state. `from` is the state the press is meant to leave, and
+           `notTaken` gives the line for a press that did not leave it. */
+        async function pressFor(name, key, from, notTaken) {
+            const mine = session;
             shared.showStatus(panel, '');
-            return send(B.pressButton(B.BUTTON[key])).catch(function () { shared.showStatus(panel, TEXT.notSent(name), true); });
+            try {
+                await send(B.pressButton(B.BUTTON[key]));
+            } catch (error) {
+                shared.showStatus(panel, TEXT.notSent(name), true);
+                return;
+            }
+            await delay(PRESS_OUTCOME_MS);
+            if (mine !== session || recorderState() !== from) return;
+            shared.showStatus(panel, notTaken(name, batStatus !== null && batStatus.pageOpen), true);
         }
         const recorderState = function () { return element('bt-transport').dataset.state; };
         /* The bat firmware's stop command answers "already stopped" in standby, so standby is
            left with the X8's own STOP button. */
         element('bt-stop').addEventListener('click', function () {
             const name = element('bt-stop').textContent;
-            if (recorderState() === 'standby') pressFor(name, 'HOME');
+            if (recorderState() === 'standby') pressFor(name, 'HOME', 'standby', TEXT.stopNotTaken);
             else command(name, C.STOP, 0);
         });
         /* Standby is one press of REC from stopped. From a take it is a stop first. The bat
@@ -1452,7 +1481,7 @@
                 await delay(STANDBY_AFTER_STOP_MS);
                 if (mine !== session) return;
             }
-            if (recorderState() === 'stopped') pressFor(name, 'REC');
+            if (recorderState() === 'stopped') pressFor(name, 'REC', 'stopped', TEXT.standbyNotTaken);
         });
         section.querySelectorAll('[data-mode]').forEach(function (button) {
             button.addEventListener('click', function () { command(TEXT.mode(button.textContent), C.LISTEN, Number(button.dataset.mode)); });

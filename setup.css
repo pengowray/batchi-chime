@@ -234,6 +234,7 @@ details .plain { margin-top: 0; }
 .note { margin: 0 0 16px; }
 /* What the reader would not assume: the recorder can't use the sound yet, or nobody has tested it. */
 .note.exception { font-weight: 600; }
+#bt-bat-note.error { color: var(--rec); font-weight: 600; }
 .help { margin: 0 0 16px; padding: 0; list-style: none; }
 .help li { margin-bottom: 8px; }
 .help ul { margin: 4px 0 0; padding-left: 16px; list-style: none; }
