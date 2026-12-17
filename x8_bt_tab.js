@@ -121,7 +121,7 @@
             return name + ': the X8 is still in standby. ' + (pageOpen ? 'Close the settings page, then try again.'
                 : 'Try again. If that fails, check for an open MANUAL settings page (press PLAY on the X8).');
         },
-        /* Standby or Record, while the `pageOpen` note above the buttons gives the reason and
+        /* Standby or Record, while the `pageOpen` note under the buttons gives the reason and
            what to do. */
         notStarted: function (name) { return name + ': did not start.'; },
         mode: function (name) { return 'Listening mode ' + name; },
@@ -782,9 +782,10 @@
                 screenButton.setAttribute('aria-pressed', String(open));
             });
             const pageOpen = present && batStatus.screenOpen && batStatus.pageOpen;
-            const note = present && !batStatus.screenOpen ? TEXT.screenClosed : pageOpen ? TEXT.pageOpen : '';
+            element('bt-page-note').hidden = !pageOpen;
+            setText('bt-page-note', pageOpen ? TEXT.pageOpen : '');
+            const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
             element('bt-bat-note').hidden = note === '';
-            element('bt-bat-note').classList.toggle('error', pageOpen);
             setText('bt-bat-note', note);
             /* The X8 runs the bat commands only while BAT DETECTOR is open. The buttons that
                open it stay on. */
