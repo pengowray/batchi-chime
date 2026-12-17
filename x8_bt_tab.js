@@ -114,13 +114,16 @@
         /* Standby or Stop pressed, and the recorder is where it was 3 s later. `pageOpen` is
            true when the X8 reports a settings page open in MANUAL. */
         standbyNotTaken: function (name, pageOpen) {
-            return name + ': did not start. ' + (pageOpen ? 'A MANUAL settings page is open. On the X8, press PLAY, close the page, then press PLAY again.'
-                : 'If a MANUAL settings page is open on the X8, press PLAY on the X8, close the page, then press PLAY again.');
+            return pageOpen ? TEXT.notStarted(name)
+                : name + ': did not start. If a MANUAL settings page is open on the X8, press PLAY on the X8, close the page, then press PLAY again.';
         },
         stopNotTaken: function (name, pageOpen) {
-            return name + ': the X8 is still in standby. ' + (pageOpen ? 'A MANUAL settings page is open. On the X8, press PLAY and close the page, then try ' + name + ' again.'
+            return name + ': the X8 is still in standby. ' + (pageOpen ? 'Close the settings page, then try again.'
                 : 'Try again. If that fails, check for an open MANUAL settings page (press PLAY on the X8).');
         },
+        /* Standby or Record, while the `pageOpen` note above the buttons gives the reason and
+           what to do. */
+        notStarted: function (name) { return name + ': did not start.'; },
         mode: function (name) { return 'Listening mode ' + name; },
         locating: function (name) { return name + ': getting this device’s location…'; },
         waiting: function (name) { return name + ': sent, waiting for the X8…'; },
@@ -214,6 +217,14 @@
            for errors, and a send button to hold back during a lookup. This tab's commands
            wait for the lookup themselves, so nothing is held back. */
         const panel = { section: section, status: element('bt-status'), button: { disabled: false }, idleText: function () { return ''; } };
+        /* The same, with the line under Stop, Record and Standby, so their result shows beside
+           the button that was pressed. The other line is under Set X8 clock. */
+        const recorderPanel = Object.assign({}, panel, { status: element('bt-recorder-status') });
+        /* Only the latest press has a result on the page: the other line is cleared. */
+        function showResult(where, text, isError) {
+            shared.showStatus(where === panel ? recorderPanel : panel, '');
+            shared.showStatus(where, text, isError);
+        }
 
         if (query.has('fake-x8')) {
             /* Not on the published page's own address: only a test asks for the fake. */
@@ -667,7 +678,7 @@
             setText('bt-button-status', '');
             element('bt-button-status').classList.remove('error');
             showLevels(null);
-            shared.showStatus(panel, '');
+            showResult(panel, '');
         }
 
         /* Everything that follows from the connection and the bat firmware check. Live
@@ -899,7 +910,7 @@
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
                 /* The page was closed: a line that says it is open is out of date. */
-                if (batStatus !== null && batStatus.pageOpen && !parsed.pageOpen && !busy) shared.showStatus(panel, '');
+                if (batStatus !== null && batStatus.pageOpen && !parsed.pageOpen && !busy) showResult(panel, '');
                 batStatus = parsed;
                 batSettings.show(parsed);
                 show();
@@ -1306,7 +1317,9 @@
            only, then the command, then status requests until the X8's result count changes. */
         async function command(name, number, argument) {
             if (busy || !link) return;
-            const location = shared.readLocation(panel, 'x8-loc');
+            const where = number === B.BAT_COMMAND.START || number === B.BAT_COMMAND.STOP ? recorderPanel : panel;
+            showResult(where, '');
+            const location = shared.readLocation(where, 'x8-loc');
             if (location === undefined) return;
             const mine = session;
             busy = true;
@@ -1315,13 +1328,13 @@
             const finish = function (text, isError) {
                 if (mine !== session) return;
                 busy = false;
-                shared.showStatus(panel, text, isError);
+                showResult(where, text, isError);
                 show();
             };
-            shared.showStatus(panel, TEXT.locating(name));
+            showResult(where, TEXT.locating(name));
             await Promise.race([shared.followedLocation.refresh(), delay(LOCATION_WAIT_MS)]);
             if (mine !== session) return;
-            shared.showStatus(panel, TEXT.waiting(name));
+            showResult(where, TEXT.waiting(name));
 
             /* The count before the command. It wraps at 256, so only a change is looked for. */
             const before = await askBatStatus();
@@ -1356,6 +1369,10 @@
                 const status = await askBatStatus();
                 if (mine !== session) return;
                 if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
+                    if (status.result === 6 && status.pageOpen) {
+                        finish(TEXT.notStarted(name), true);
+                        return;
+                    }
                     const result = RESULTS[status.result];
                     if (!result) {
                         finish(TEXT.unknownResult(status.result), true);
@@ -1418,13 +1435,13 @@
         section.querySelectorAll('[data-screen]').forEach(function (button) {
             button.addEventListener('click', function () {
                 const name = button.textContent;
-                shared.showStatus(panel, '');
+                showResult(recorderPanel, '');
                 const playing = ['playing', 'paused', 'search-forward', 'search-back'].indexOf(element('bt-transport').dataset.state) >= 0;
                 send(B.batScreen(button.dataset.screen === '1', appName === 'MANUAL', playing)).then(function () {
                     return delay(SCREEN_CHECK_MS);
                 }).then(function () {
                     return send(B.batStatus());
-                }).catch(function () { shared.showStatus(panel, TEXT.notSent(name), true); });
+                }).catch(function () { showResult(recorderPanel, TEXT.notSent(name), true); });
             });
         });
 
@@ -1451,25 +1468,25 @@
         element('bt-start').addEventListener('click', function () {
             command(element('bt-start').textContent, C.START, muteSwitchKnown() ? 0 : shared.muteChoice());
         });
-        /* One press of an X8 button for a recorder button, with the result in the commands'
-           line. The X8 answers a press only by refusing it, so a press that it ignores, as it
-           ignores REC while a settings page is open in MANUAL, shows only as no change of
-           the recorder's state. `from` is the state the press is meant to leave, and
+        /* One press of an X8 button for a recorder button, with the result in the line under
+           those buttons. The X8 answers a press only by refusing it. A press that it ignores,
+           as it ignores REC while a settings page is open in MANUAL, shows only as no change
+           of the recorder's state. `from` is the state the press is meant to leave, and
            `notTaken` gives the line for a press that did not leave it. */
         async function pressFor(name, key, from, notTaken) {
             const mine = session;
             const press = ++lineCount;
-            shared.showStatus(panel, '');
+            showResult(recorderPanel, '');
             try {
                 await send(B.pressButton(B.BUTTON[key]));
             } catch (error) {
-                shared.showStatus(panel, TEXT.notSent(name), true);
+                showResult(recorderPanel, TEXT.notSent(name), true);
                 return;
             }
             await delay(PRESS_OUTCOME_MS);
             /* A later press or command has its own line. */
             if (mine !== session || press !== lineCount || recorderState() !== from) return;
-            shared.showStatus(panel, notTaken(name, batStatus !== null && batStatus.pageOpen), true);
+            showResult(recorderPanel, notTaken(name, batStatus !== null && batStatus.pageOpen), true);
         }
         const recorderState = function () { return element('bt-transport').dataset.state; };
         /* The bat firmware's stop command answers "already stopped" in standby, so standby is
