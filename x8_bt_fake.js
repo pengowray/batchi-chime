@@ -39,6 +39,8 @@
     const OLDER_COMB_GONE_BUILD = 312;
     /* From this build, the status says that a settings page is open in MANUAL. */
     const PAGE_OPEN_BUILD = 318;
+    /* How long BAT DETECTOR takes to close after the app changes. */
+    const SCREEN_CLOSE_MS = 300;
     const phoneScreen = new URLSearchParams(location.search).get('fake-x8-phone-screen');
     const pageOpen = new URLSearchParams(location.search).get('fake-x8-page') === 'open';
 
@@ -57,8 +59,11 @@
         /* A settings page is open in MANUAL. A real X8 ignores REC then; whether it ignores
            HOME is not known, and the fake ignores both. */
         pageOpen: pageOpen,
-        /* Each app that the page opened, by its number in message 0x0D04. */
+        /* Each app that the page opened, by its number in message 0x0D04. `appStays`: the
+           X8 ignores a change of app. `staysClosed`: BAT DETECTOR does not open with MANUAL. */
         appsOpened: [],
+        appStays: false,
+        staysClosed: false,
         mode: 1,
         /* The result code for the next bat command, in place of the fake's own choice. */
         nextResult: null,
@@ -378,6 +383,8 @@
         fake.keepAliveAnswers = 0;
         let up = true;
         let transport = 0x10;
+        /* BAT DETECTOR was asked for while another app was open: it opens with MANUAL. */
+        let launching = false;
         let seconds = 0;
         let take = 12;
         let remaining = 7980;
@@ -672,7 +679,11 @@
                 }
                 if (number === B.BAT.SCREEN) {
                     if (fake.build < B.SCREEN_BUILD) { refuse(bytes, 0xa5); return; }
-                    fake.screenOpen = bytes[6] === 1;
+                    /* As the bat firmware: BAT DETECTOR opens over MANUAL, and from another app it
+                       opens once MANUAL does. Asked while it is still open, nothing changes. */
+                    if (bytes[6] !== 1) fake.screenOpen = false;
+                    else if (!fake.screenOpen && fake.settings.app === 2) fake.screenOpen = true;
+                    else if (!fake.screenOpen) launching = true;
                     toPage(from(B.CLASS.SETTING, [0x42, 0x46, bytes[6]]));
                     return;
                 }
@@ -1035,6 +1046,7 @@
                     sendSetting(number, index ^ 1);
                 }
             } else {
+                if (row.key === 'app' && fake.appStays) return;
                 const was = held[row.key];
                 held[row.key] = Math.min(row.max, bytes[7]);
                 /* Another app: BAT DETECTOR closes unless MANUAL opens (the page asked for it
@@ -1042,9 +1054,12 @@
                    made up for the test. */
                 if (row.key === 'app' && held.app !== was) {
                     fake.pageOpen = false;
-                    if (held.app !== 2) fake.screenOpen = false;
                     if (transport === 0x82) setTransport(0x10);
                     fake.appsOpened.push(held.app);
+                    if (held.app === 2 && launching && !fake.staysClosed) fake.screenOpen = true;
+                    launching = false;
+                    /* The bat firmware closes its screen on its next pass after the app changes. */
+                    if (held.app !== 2) setTimeout(function () { fake.screenOpen = false; }, SCREEN_CLOSE_MS);
                 }
                 /* REC PAUSE off also turns PRE REC and AUTO REC off. */
                 if (row.key === 'recPause' && held.recPause === 0) {
@@ -1135,7 +1150,7 @@
 
         /* For the console: FakeX8.drop() loses the link; FakeX8.press(0x0b) presses a
            button on the fake itself, as a person at the X8 would. Also settable: firmware,
-           screenOpen, pageOpen, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
+           screenOpen, pageOpen, appStays, staysClosed, mode, nextResult, givesResults, resultDelayMs, connectError, battery, chooserPick, hasGetDevices,
            needsAdvertisement, outOfRange, volumeDown, lightOff, phoneScreen, quietWaterfall, lowGain, gainPaths, poweredOff, powerOffMs, powerOffBusy, powerOffStays. FakeX8.give()
            presses the button that gives the Remote code. */
         fake.drop = close;

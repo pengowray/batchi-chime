@@ -1041,6 +1041,7 @@ test('the LAUNCHER and then BAT DETECTOR close a settings page open in MANUAL', 
         const last = (type) => packets.filter((parsed) => parsed.type === type).pop();
         await link.send(B.openLauncher());
         assert.ok(await until(() => fake.appsOpened.length === 1, 1000));
+        await wait(400);
         await link.send(B.batStatus());
         assert.ok(await until(() => last('bat-status'), 1000));
         assert.equal(last('bat-status').screenOpen, false);

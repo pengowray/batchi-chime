@@ -112,6 +112,8 @@
            muted and it ignores REC. The note's button closes it, and so do Record and Standby
            before they act. */
         pageOpen: 'A MANUAL settings page is open on the X8: its inputs are muted and it cannot record.',
+        /* In standby the page leaves the page alone: see pageBlocks. */
+        pageOpenStandby: 'A MANUAL settings page is open on the X8: its inputs are muted and it cannot record. On the X8, press PLAY, close the page, then press PLAY again.',
         /* Closing that page from the phone, by opening the LAUNCHER and then BAT DETECTOR. The
            line for a command that follows starts with `pageClosed`. `name` is the command's,
            or empty for the note's own button. */
@@ -120,7 +122,7 @@
         pageStayed: function (name) {
             return (name ? name + ': could not' : 'Could not') + ' close the MANUAL settings page. On the X8, press PLAY, close the page, then press PLAY again.';
         },
-        notReopened: 'Closed the MANUAL settings page, but BAT DETECTOR did not open again. Check the X8\u2019s screen.',
+        notReopened: 'Closed the MANUAL settings page, but BAT DETECTOR did not open again. If the X8 shows a question, answer it on the X8.',
         /* Standby or Stop pressed, and the recorder is where it was 3 s later. `pageOpen` is
            true when the X8 reports a settings page open in MANUAL. */
         standbyNotTaken: function (name, pageOpen) {
@@ -798,7 +800,9 @@
             });
             const pageOpen = present && batStatus.screenOpen && batStatus.pageOpen;
             element('bt-page-note').hidden = !pageOpen;
-            setText('bt-page-note-text', pageOpen ? TEXT.pageOpen : '');
+            const closable = pageOpen && pageBlocks(batStatus);
+            setText('bt-page-note-text', !pageOpen ? '' : closable ? TEXT.pageOpen : TEXT.pageOpenStandby);
+            element('bt-page-close').hidden = !closable;
             element('bt-page-close').disabled = busy;
             const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
             element('bt-bat-note').hidden = note === '';
@@ -1353,77 +1357,83 @@
             if (mine !== session) return;
             showResult(where, TEXT.waiting(name));
 
-            /* The count before the command. It wraps at 256, so only a change is looked for. */
-            let before = await askBatStatus();
-            if (mine !== session) return;
-            /* The X8 ignores REC while a settings page is open in MANUAL, so a start closes it
-               first, and its line says so. */
+            /* A start that the X8 refuses because a settings page is open in MANUAL (result 6,
+               which every build gives from stopped) closes the page and is sent once more. Its
+               line then starts with `start`. */
             let start = '';
-            if (number === B.BAT_COMMAND.START && before !== null && pageBlocks(before)) {
-                start = await closePageFirst(name);
+            for (let tries = 0; ; tries += 1) {
+                const status = await sendCommand();
                 if (mine !== session) return;
-                if (start === null) {
-                    busy = false;
-                    show();
+                if (typeof status === 'string') {
+                    finish(start + status, true);
                     return;
                 }
-                showResult(where, start + TEXT.waiting(name));
-                before = await askBatStatus();
-                if (mine !== session) return;
-            }
-            if (before === null || before.type !== 'bat-status') {
-                finish(start + (before === null ? TEXT.noAnswer(name) : TEXT.refused(name, before.reason)), true);
+                if (status.result === 6 && number === B.BAT_COMMAND.START && tries === 0 && recorderState() === 'stopped') {
+                    const closed = await closePageFirst(name);
+                    if (mine !== session) return;
+                    if (closed === null) {
+                        busy = false;
+                        show();
+                        return;
+                    }
+                    start = closed;
+                    showResult(where, start + TEXT.waiting(name));
+                    continue;
+                }
+                if (status.result === 6 && status.pageOpen) {
+                    finish(start + TEXT.notStarted(name), true);
+                    return;
+                }
+                const result = RESULTS[status.result];
+                if (!result) {
+                    finish(start + TEXT.unknownResult(status.result), true);
+                    return;
+                }
+                const mode = MODE_NAMES[status.resultMode] || 'Mode ' + status.resultMode;
+                const text = typeof result.text === 'function' ? result.text(mode) : result.text;
+                finish(start + text + status.note, Boolean(result.error));
                 return;
             }
 
-            const latest = shared.followedLocation.latest(location);
-            if (latest.latitude !== null) {
-                /* Always with the accuracy when this device gave one: every firmware that
-                   reads this packet reads the accuracy too. */
-                send(B.batLocation(latest.latitude, latest.longitude, window.X8Remote.accuracyStep(latest.accuracy))).catch(function () {});
-            }
-            /* The time is read as the packet is made, after the waits above. */
-            const accepted = await request(B.batCommand(number, argument, new Date()), settingReply('bat-command', B.BAT.COMMAND), REPLY_WAIT_MS);
-            if (mine !== session) return;
-            if (accepted !== null && accepted.type === 'refused') {
-                finish(start + TEXT.refused(name, accepted.reason), true);
-                return;
-            }
-            if (accepted !== null && !accepted.accepted) {
-                finish(start + TEXT.notOpen(name), true);
-                return;
-            }
-
-            const deadline = Date.now() + RESULT_WAIT_MS;
-            while (Date.now() < deadline) {
-                await delay(RESULT_POLL_MS);
-                if (mine !== session) return;
-                const status = await askBatStatus();
-                if (mine !== session) return;
-                if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
-                    if (status.result === 6 && status.pageOpen) {
-                        finish(start + TEXT.notStarted(name), true);
-                        return;
-                    }
-                    const result = RESULTS[status.result];
-                    if (!result) {
-                        finish(start + TEXT.unknownResult(status.result), true);
-                        return;
-                    }
-                    const mode = MODE_NAMES[status.resultMode] || 'Mode ' + status.resultMode;
-                    const text = typeof result.text === 'function' ? result.text(mode) : result.text;
-                    finish(start + text + latest.note, Boolean(result.error));
-                    return;
+            /* Sends the command, with the location first, and waits for its result. Gives the
+               bat status that has the result, with the location's `note` added, or the line
+               for a command that got no result. */
+            async function sendCommand() {
+                /* The count before the command. It wraps at 256, so only a change is looked for. */
+                const before = await askBatStatus();
+                if (mine !== session) return '';
+                if (before === null || before.type !== 'bat-status') return before === null ? TEXT.noAnswer(name) : TEXT.refused(name, before.reason);
+                const latest = shared.followedLocation.latest(location);
+                if (latest.latitude !== null) {
+                    /* Always with the accuracy when this device gave one: every firmware that
+                       reads this packet reads the accuracy too. */
+                    send(B.batLocation(latest.latitude, latest.longitude, window.X8Remote.accuracyStep(latest.accuracy))).catch(function () {});
                 }
+                /* The time is read as the packet is made, after the waits above. */
+                const accepted = await request(B.batCommand(number, argument, new Date()), settingReply('bat-command', B.BAT.COMMAND), REPLY_WAIT_MS);
+                if (mine !== session) return '';
+                if (accepted !== null && accepted.type === 'refused') return TEXT.refused(name, accepted.reason);
+                if (accepted !== null && !accepted.accepted) return TEXT.notOpen(name);
+                const deadline = Date.now() + RESULT_WAIT_MS;
+                while (Date.now() < deadline) {
+                    await delay(RESULT_POLL_MS);
+                    if (mine !== session) return '';
+                    const status = await askBatStatus();
+                    if (mine !== session) return '';
+                    if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
+                        return Object.assign({}, status, { note: latest.note });
+                    }
+                }
+                return TEXT.noResult(name);
             }
-            finish(start + TEXT.noResult(name), true);
         }
 
-        /* Whether a settings page open in MANUAL stops the recorder buttons, from a bat
-           status: only while stopped or in standby, so a take is never closed. */
+        /* Whether the page may close a settings page open in MANUAL, from a bat status
+           (B318 and later): only while stopped. In standby or during a take, opening the
+           LAUNCHER might end the take, and the stock firmware's own hold of HOME refuses to
+           open it while recording. */
         function pageBlocks(status) {
-            return status.type === 'bat-status' && status.screenOpen && status.pageOpen
-                && ['stopped', 'standby'].indexOf(recorderState()) >= 0;
+            return status.type === 'bat-status' && status.screenOpen && status.pageOpen && recorderState() === 'stopped';
         }
 
         /* Waits until `check` gives true, asking every PAGE_POLL_MS for up to `ms`. False when
@@ -1449,9 +1459,12 @@
             } catch (error) {
                 return 'stayed';
             }
+            /* BAT DETECTOR closes a moment after the app changes. Asked to open before then, it
+               would stay closed. */
             const left = await until(mine, LAUNCHER_WAIT_MS, async function () {
                 await send(B.getSetting(B.SETTING_APP)).catch(function () {});
-                return appName === 'LAUNCHER';
+                const status = await askBatStatus();
+                return appName === 'LAUNCHER' && status !== null && status.type === 'bat-status' && !status.screenOpen;
             });
             if (!left) return 'stayed';
             try {
@@ -1592,25 +1605,11 @@
         const recorderState = function () { return element('bt-transport').dataset.state; };
         /* The bat firmware's stop command answers "already stopped" in standby, so standby is
            left with the X8's own STOP button. */
-        element('bt-stop').addEventListener('click', async function () {
+        element('bt-stop').addEventListener('click', function () {
             const name = element('bt-stop').textContent;
-            const mine = session;
             if (busy) return;
-            if (recorderState() !== 'standby') {
-                command(name, C.STOP, 0);
-                return;
-            }
-            let start = '';
-            if (batStatus !== null && pageBlocks(batStatus)) {
-                start = await closePageFirst(name);
-                if (start === null || mine !== session) return;
-                /* Opening the LAUNCHER may already have left standby. */
-                if (recorderState() !== 'standby') {
-                    showResult(recorderPanel, TEXT.pageClosed);
-                    return;
-                }
-            }
-            pressFor(name, 'HOME', 'standby', TEXT.stopNotTaken, start);
+            if (recorderState() === 'standby') pressFor(name, 'HOME', 'standby', TEXT.stopNotTaken);
+            else command(name, C.STOP, 0);
         });
         /* Standby is one press of REC from stopped. From a take it is a stop first. The bat
            firmware may then go to standby by itself, 1 s after the stop, so the page waits
