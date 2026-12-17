@@ -112,15 +112,17 @@
            muted and it ignores REC. The note's button closes it, and so do Record and Standby
            before they act. */
         pageOpen: 'A MANUAL settings page is open on the X8: its inputs are muted and it cannot record.',
-        /* In standby the page leaves the page alone: see pageBlocks. */
-        pageOpenStandby: 'A MANUAL settings page is open on the X8: its inputs are muted and it cannot record. On the X8, press PLAY, close the page, then press PLAY again.',
+        /* In standby, where the page leaves the page alone (see pageBlocks), and after a
+           close that failed. */
+        pageOpenSteps: 'A MANUAL settings page is open on the X8: its inputs are muted and it cannot record. On the X8, press PLAY, close the page, then press PLAY again.',
         /* Closing that page from the phone, by opening the LAUNCHER and then BAT DETECTOR. The
            line for a command that follows starts with `pageClosed`. `name` is the command's,
            or empty for the note's own button. */
         closingPage: 'Closing the MANUAL settings page on the X8\u2026',
         pageClosed: 'Closed the MANUAL settings page.',
+        /* The note under it then has the steps (pageOpenSteps). */
         pageStayed: function (name) {
-            return (name ? name + ': could not' : 'Could not') + ' close the MANUAL settings page. On the X8, press PLAY, close the page, then press PLAY again.';
+            return (name ? name + ': could not' : 'Could not') + ' close the MANUAL settings page.';
         },
         notReopened: 'Closed the MANUAL settings page, but BAT DETECTOR did not open again. If the X8 shows a question, answer it on the X8.',
         /* Standby or Stop pressed, and the recorder is where it was 3 s later. `pageOpen` is
@@ -318,6 +320,9 @@
         let asker = null;
         let askNote = '';
         let busy = false;
+        /* A settings page in MANUAL is being closed, or the last try to close it failed. */
+        let closingPage = false;
+        let closeFailed = false;
         /* Goes up with each recorder press and bat command, so a press's late line does not
            replace the line of a command sent after it. */
         let lineCount = 0;
@@ -799,9 +804,10 @@
                 screenButton.setAttribute('aria-pressed', String(open));
             });
             const pageOpen = present && batStatus.screenOpen && batStatus.pageOpen;
-            element('bt-page-note').hidden = !pageOpen;
             const closable = pageOpen && pageBlocks(batStatus);
-            setText('bt-page-note-text', !pageOpen ? '' : closable ? TEXT.pageOpen : TEXT.pageOpenStandby);
+            /* While the page is being closed, the line above says so instead. */
+            element('bt-page-note').hidden = !pageOpen || closingPage;
+            setText('bt-page-note-text', !pageOpen ? '' : closable && !closeFailed ? TEXT.pageOpen : TEXT.pageOpenSteps);
             element('bt-page-close').hidden = !closable;
             element('bt-page-close').disabled = busy;
             const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
@@ -930,8 +936,11 @@
                 asker.packet(parsed);
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
-                /* The page was closed: a line that says it is open is out of date. */
-                if (batStatus !== null && batStatus.pageOpen && !parsed.pageOpen && !busy) showResult(panel, '');
+                /* The page was closed, or opened again: the line about the last one is out of
+                   date. */
+                const pageWas = batStatus !== null && batStatus.pageOpen;
+                if (pageWas !== Boolean(parsed.pageOpen) && batStatus !== null && !busy) showResult(panel, '');
+                if (!parsed.pageOpen) closeFailed = false;
                 batStatus = parsed;
                 batSettings.show(parsed);
                 show();
@@ -1490,10 +1499,13 @@
             busy = true;
             lineCount += 1;
             show();
+            closingPage = true;
             showResult(recorderPanel, TEXT.closingPage);
             const outcome = await closeSettingsPage(mine);
             if (mine !== session) return null;
             busy = wasBusy;
+            closingPage = false;
+            closeFailed = outcome === 'stayed';
             show();
             if (outcome === 'closed') return TEXT.pageClosed + ' ';
             showResult(recorderPanel, outcome === 'stayed' ? TEXT.pageStayed(name) : TEXT.notReopened, true);
