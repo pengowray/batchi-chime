@@ -886,8 +886,8 @@
                     /* The backlight is fully off. Builds before B315 never say so. */
                     backlightOff: (bytes[8] & 0x10) !== 0,
                     /* A settings page is open in MANUAL under the bat screen, so the X8 mutes
-                       its inputs and ignores REC. Bat firmware that does not report it sends
-                       0 in this bit, as every build up to B317 does. */
+                       its inputs (on most pages) and ignores REC. Builds before B318 never
+                       say so. */
                     pageOpen: (bytes[8] & 0x20) !== 0,
                     /* Listening mode code, 0 for unknown. */
                     mode: bytes[9],

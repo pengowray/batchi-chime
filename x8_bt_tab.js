@@ -110,12 +110,17 @@
         screenClosed: 'BAT DETECTOR is not open on the X8: open it to use the bat commands.',
         /* The X8 reports a settings page open in MANUAL under the bat screen: its inputs are
            muted and it ignores REC. */
-        pageOpen: 'A MANUAL settings page is open on the X8, so the X8 cannot record or go into standby. On the X8, press PLAY, close the page, then press PLAY again.',
+        pageOpen: 'A MANUAL settings page is open, so the X8 cannot record or go into standby. On the X8, press PLAY, close the page, then press PLAY again.',
         /* Standby or Stop pressed, and the recorder is where it was 3 s later. `pageOpen` is
            true when the X8 reports a settings page open in MANUAL. */
-        standbyNotTaken: function (name, pageOpen) { return name + ': did not start. ' + (pageOpen ? 'A MANUAL settings page is open on the X8. ' : 'If a MANUAL settings page is open on the X8: ') + 'on the X8, press PLAY, close the page, then press PLAY again.'; },
-        stopNotTaken: function (name, pageOpen) { return name + ': the X8 is still in standby. ' + (pageOpen ? 'A MANUAL settings page is open on the X8. On the X8, press PLAY, close the page, press PLAY again, then try ' + name + ' again.'
-                : 'Try again. If that fails, check for an open MANUAL settings page (press PLAY on the X8).'); },
+        standbyNotTaken: function (name, pageOpen) {
+            return name + ': did not start. ' + (pageOpen ? 'A MANUAL settings page is open. On the X8, press PLAY, close the page, then press PLAY again.'
+                : 'If a MANUAL settings page is open on the X8, press PLAY on the X8, close the page, then press PLAY again.');
+        },
+        stopNotTaken: function (name, pageOpen) {
+            return name + ': the X8 is still in standby. ' + (pageOpen ? 'A MANUAL settings page is open. On the X8, press PLAY and close the page, then try ' + name + ' again.'
+                : 'Try again. If that fails, check for an open MANUAL settings page (press PLAY on the X8).');
+        },
         mode: function (name) { return 'Listening mode ' + name; },
         locating: function (name) { return name + ': getting this device’s location…'; },
         waiting: function (name) { return name + ': sent, waiting for the X8…'; },
@@ -155,7 +160,7 @@
         3: { text: 'Recording stopped.' },
         4: { text: 'The X8 was already stopped.' },
         5: { text: 'Cannot start: recording guide is on. Turn it off in MANUAL.', error: true },
-        6: { text: 'Cannot start: a MANUAL settings page is open on the X8. On the X8, press PLAY, close the page, then press PLAY again.', error: true },
+        6: { text: 'Cannot start: a MANUAL settings page is open. On the X8, press PLAY, close the page, then press PLAY again.', error: true },
         7: { text: 'The X8’s recorder did not respond within 5 s.', error: true },
         8: { text: 'Unknown command. Update the bat firmware on the X8.', error: true },
         9: { text: 'X8 clock set.' },
@@ -893,6 +898,8 @@
                 asker.packet(parsed);
             } else if (parsed.type === 'bat-status') {
                 bat = 'present';
+                /* The page was closed: a line that says it is open is out of date. */
+                if (batStatus !== null && batStatus.pageOpen && !parsed.pageOpen && !busy) shared.showStatus(panel, '');
                 batStatus = parsed;
                 batSettings.show(parsed);
                 show();
@@ -1349,10 +1356,7 @@
                 const status = await askBatStatus();
                 if (mine !== session) return;
                 if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
-                    /* With a settings page open in MANUAL, a start from standby ends with
-                       the recorder not responding: the X8 ignores the REC press. */
-                    const pageBlocked = status.result === 7 && status.pageOpen && number === B.BAT_COMMAND.START;
-                    const result = RESULTS[pageBlocked ? 6 : status.result];
+                    const result = RESULTS[status.result];
                     if (!result) {
                         finish(TEXT.unknownResult(status.result), true);
                         return;

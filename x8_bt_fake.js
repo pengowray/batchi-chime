@@ -7,8 +7,9 @@
                            &fake-x8-build=316 for one whose volume can be muted,
                            &fake-x8-build=317 for one that reports low gain, and that
                            powers off when asked with ?fake-x8=locked)
- &fake-x8-page=open     a settings page is open in MANUAL: the status says so, and the
-                           fake ignores REC and HOME (FakeX8.pageOpen switches it)
+                           &fake-x8-page=open for one with a settings page open in MANUAL,
+                           which ignores REC and HOME, and which says so with
+                           &fake-x8-build=318 (FakeX8.pageOpen switches it)
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -35,6 +36,8 @@
     const build = Number(new URLSearchParams(location.search).get('fake-x8-build')) || 315;
     /* B312 took out the Older COMB switch, and its COMB tuning reads as 0 from then on. */
     const OLDER_COMB_GONE_BUILD = 312;
+    /* From this build, the status says that a settings page is open in MANUAL. */
+    const PAGE_OPEN_BUILD = 318;
     const phoneScreen = new URLSearchParams(location.search).get('fake-x8-phone-screen');
     const pageOpen = new URLSearchParams(location.search).get('fake-x8-page') === 'open';
 
@@ -497,7 +500,7 @@
         }
         function sendBatStatus() {
             const flags = (fake.screenOpen ? 1 : 0) | (locked() ? 2 : 0) | (fake.code ? 4 : 0)
-                | (fake.lightOff && fake.build >= B.PHONE_VOLUME_BUILD ? 0x10 : 0) | (fake.pageOpen ? 0x20 : 0);
+                | (fake.lightOff && fake.build >= B.PHONE_VOLUME_BUILD ? 0x10 : 0) | (fake.pageOpen && fake.build >= PAGE_OPEN_BUILD ? 0x20 : 0);
             const paths = fake.build >= B.GAIN_PATH_BUILD ? (fake.lowGain & 0x0f) | (fake.gainPaths & 0x0f) << 4 : 0;
             toPage(from(B.CLASS.SETTING, [0x42, 0x40, fake.build >> 8, fake.build & 0xff, flags, fake.mode, result, resultCount, resultMode, paths]));
         }
@@ -609,9 +612,9 @@
             const C = B.BAT_COMMAND;
             if (command === C.START) {
                 if (transport === 0x81) return 2;
-                /* As the bat firmware up to B317 does: a refusal when stopped, and no
-                   response from the recorder in standby, where it presses REC. */
-                if (fake.pageOpen) return transport === 0x82 ? 7 : 6;
+                /* Before B318, the bat firmware pressed REC from standby, and the recorder did
+                   not respond. */
+                if (fake.pageOpen) return transport === 0x82 && fake.build < PAGE_OPEN_BUILD ? 7 : 6;
                 setTransport(0x81);
                 return 1;
             }

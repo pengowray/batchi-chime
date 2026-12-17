@@ -1009,7 +1009,7 @@ test('B315, with the fake X8: the given code is stored on the selected X8, and o
 });
 
 test('with a settings page open in MANUAL, the fake X8 says so, ignores REC and HOME, and refuses a start', async () => {
-    await withFakeX8('?fake-x8&fake-x8-page=open', async ({ fake, link, packets }) => {
+    await withFakeX8('?fake-x8&fake-x8-build=318&fake-x8-page=open', async ({ fake, link, packets }) => {
         const last = (type) => packets.filter((parsed) => parsed.type === type).pop();
         await link.send(B.batStatus());
         assert.ok(await until(() => last('bat-status'), 1000));
