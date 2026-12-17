@@ -240,6 +240,8 @@ details .plain { margin-top: 0; }
 /* The open settings page note is under Stop, Record and Standby, not above them: it comes and
    goes by itself, and above them it moved the buttons away from the finger. */
 #bt-page-note { color: var(--rec); font-weight: 600; }
+/* The gap between the note and its Close page button. */
+#bt-page-note-text { margin: 0 0 8px; }
 .help { margin: 0 0 16px; padding: 0; list-style: none; }
 .help li { margin-bottom: 8px; }
 .help ul { margin: 4px 0 0; padding-left: 16px; list-style: none; }

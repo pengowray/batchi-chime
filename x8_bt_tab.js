@@ -109,8 +109,18 @@
         },
         screenClosed: 'BAT DETECTOR is not open on the X8: open it to use the bat commands.',
         /* The X8 reports a settings page open in MANUAL under the bat screen: its inputs are
-           muted and it ignores REC. */
-        pageOpen: 'A MANUAL settings page is open, so the X8 cannot record or go into standby. On the X8, press PLAY, close the page, then press PLAY again.',
+           muted and it ignores REC. The note's button closes it, and so do Record and Standby
+           before they act. */
+        pageOpen: 'A MANUAL settings page is open on the X8: its inputs are muted and it cannot record.',
+        /* Closing that page from the phone, by opening the LAUNCHER and then BAT DETECTOR. The
+           line for a command that follows starts with `pageClosed`. `name` is the command's,
+           or empty for the note's own button. */
+        closingPage: 'Closing the MANUAL settings page on the X8\u2026',
+        pageClosed: 'Closed the MANUAL settings page.',
+        pageStayed: function (name) {
+            return (name ? name + ': could not' : 'Could not') + ' close the MANUAL settings page. On the X8, press PLAY, close the page, then press PLAY again.';
+        },
+        notReopened: 'Closed the MANUAL settings page, but BAT DETECTOR did not open again. Check the X8\u2019s screen.',
         /* Standby or Stop pressed, and the recorder is where it was 3 s later. `pageOpen` is
            true when the X8 reports a settings page open in MANUAL. */
         standbyNotTaken: function (name, pageOpen) {
@@ -209,6 +219,11 @@
     /* A press of REC for Standby, or of STOP to leave standby, that leaves the recorder in the
        same state after this long was not taken. */
     const PRESS_OUTCOME_MS = 3000;
+    /* Closing a settings page: the X8 has this long to open the LAUNCHER, then this long to
+       open BAT DETECTOR again. MANUAL can take about 3 s to open while it powers up inputs. */
+    const LAUNCHER_WAIT_MS = 5000;
+    const REOPEN_WAIT_MS = 10000;
+    const PAGE_POLL_MS = 400;
     const element = function (id) { return document.getElementById(id); };
 
     function setUp(shared) {
@@ -783,7 +798,8 @@
             });
             const pageOpen = present && batStatus.screenOpen && batStatus.pageOpen;
             element('bt-page-note').hidden = !pageOpen;
-            setText('bt-page-note', pageOpen ? TEXT.pageOpen : '');
+            setText('bt-page-note-text', pageOpen ? TEXT.pageOpen : '');
+            element('bt-page-close').disabled = busy;
             const note = present && !batStatus.screenOpen ? TEXT.screenClosed : '';
             element('bt-bat-note').hidden = note === '';
             setText('bt-bat-note', note);
@@ -1338,10 +1354,25 @@
             showResult(where, TEXT.waiting(name));
 
             /* The count before the command. It wraps at 256, so only a change is looked for. */
-            const before = await askBatStatus();
+            let before = await askBatStatus();
             if (mine !== session) return;
+            /* The X8 ignores REC while a settings page is open in MANUAL, so a start closes it
+               first, and its line says so. */
+            let start = '';
+            if (number === B.BAT_COMMAND.START && before !== null && pageBlocks(before)) {
+                start = await closePageFirst(name);
+                if (mine !== session) return;
+                if (start === null) {
+                    busy = false;
+                    show();
+                    return;
+                }
+                showResult(where, start + TEXT.waiting(name));
+                before = await askBatStatus();
+                if (mine !== session) return;
+            }
             if (before === null || before.type !== 'bat-status') {
-                finish(before === null ? TEXT.noAnswer(name) : TEXT.refused(name, before.reason), true);
+                finish(start + (before === null ? TEXT.noAnswer(name) : TEXT.refused(name, before.reason)), true);
                 return;
             }
 
@@ -1355,11 +1386,11 @@
             const accepted = await request(B.batCommand(number, argument, new Date()), settingReply('bat-command', B.BAT.COMMAND), REPLY_WAIT_MS);
             if (mine !== session) return;
             if (accepted !== null && accepted.type === 'refused') {
-                finish(TEXT.refused(name, accepted.reason), true);
+                finish(start + TEXT.refused(name, accepted.reason), true);
                 return;
             }
             if (accepted !== null && !accepted.accepted) {
-                finish(TEXT.notOpen(name), true);
+                finish(start + TEXT.notOpen(name), true);
                 return;
             }
 
@@ -1371,21 +1402,89 @@
                 if (mine !== session) return;
                 if (status !== null && status.type === 'bat-status' && status.resultCount !== before.resultCount) {
                     if (status.result === 6 && status.pageOpen) {
-                        finish(TEXT.notStarted(name), true);
+                        finish(start + TEXT.notStarted(name), true);
                         return;
                     }
                     const result = RESULTS[status.result];
                     if (!result) {
-                        finish(TEXT.unknownResult(status.result), true);
+                        finish(start + TEXT.unknownResult(status.result), true);
                         return;
                     }
                     const mode = MODE_NAMES[status.resultMode] || 'Mode ' + status.resultMode;
                     const text = typeof result.text === 'function' ? result.text(mode) : result.text;
-                    finish(text + latest.note, Boolean(result.error));
+                    finish(start + text + latest.note, Boolean(result.error));
                     return;
                 }
             }
-            finish(TEXT.noResult(name), true);
+            finish(start + TEXT.noResult(name), true);
+        }
+
+        /* Whether a settings page open in MANUAL stops the recorder buttons, from a bat
+           status: only while stopped or in standby, so a take is never closed. */
+        function pageBlocks(status) {
+            return status.type === 'bat-status' && status.screenOpen && status.pageOpen
+                && ['stopped', 'standby'].indexOf(recorderState()) >= 0;
+        }
+
+        /* Waits until `check` gives true, asking every PAGE_POLL_MS for up to `ms`. False when
+           the time ran out or the connection changed. */
+        async function until(mine, ms, check) {
+            const deadline = Date.now() + ms;
+            while (Date.now() < deadline) {
+                await delay(PAGE_POLL_MS);
+                if (mine !== session) return false;
+                if (await check()) return true;
+                if (mine !== session) return false;
+            }
+            return false;
+        }
+
+        /* Closes a settings page left open in MANUAL under BAT DETECTOR, as a person would
+           by holding HOME and opening BAT DETECTOR again: the X8 opens the LAUNCHER, then
+           MANUAL on its main screen with BAT DETECTOR over it. Gives 'closed', 'stayed' (the
+           LAUNCHER did not open) or 'not-reopened'. */
+        async function closeSettingsPage(mine) {
+            try {
+                await send(B.openLauncher());
+            } catch (error) {
+                return 'stayed';
+            }
+            const left = await until(mine, LAUNCHER_WAIT_MS, async function () {
+                await send(B.getSetting(B.SETTING_APP)).catch(function () {});
+                return appName === 'LAUNCHER';
+            });
+            if (!left) return 'stayed';
+            try {
+                await send(B.batScreen(true, false, false));
+            } catch (error) {
+                return 'not-reopened';
+            }
+            const back = await until(mine, REOPEN_WAIT_MS, async function () {
+                const status = await askBatStatus();
+                return status !== null && status.type === 'bat-status' && status.screenOpen && !status.pageOpen;
+            });
+            send(B.getSetting(B.SETTING_APP)).catch(function () {});
+            return back ? 'closed' : 'not-reopened';
+        }
+
+        /* Closes the page before a recorder button's press or command, with the progress in
+           the line under those buttons. Gives the start of the line for what follows, or
+           null when the page did not close: the line then says why. The buttons are off
+           meanwhile. */
+        async function closePageFirst(name) {
+            const mine = session;
+            const wasBusy = busy;
+            busy = true;
+            lineCount += 1;
+            show();
+            showResult(recorderPanel, TEXT.closingPage);
+            const outcome = await closeSettingsPage(mine);
+            if (mine !== session) return null;
+            busy = wasBusy;
+            show();
+            if (outcome === 'closed') return TEXT.pageClosed + ' ';
+            showResult(recorderPanel, outcome === 'stayed' ? TEXT.pageStayed(name) : TEXT.notReopened, true);
+            return null;
         }
 
         /* A press on an item of the bar that stays in view goes to the item's section, just
@@ -1474,10 +1573,11 @@
            as it ignores REC while a settings page is open in MANUAL, shows only as no change
            of the recorder's state. `from` is the state the press is meant to leave, and
            `notTaken` gives the line for a press that did not leave it. */
-        async function pressFor(name, key, from, notTaken) {
+        async function pressFor(name, key, from, notTaken, start) {
             const mine = session;
             const press = ++lineCount;
-            showResult(recorderPanel, '');
+            start = start || '';
+            showResult(recorderPanel, start.trim());
             try {
                 await send(B.pressButton(B.BUTTON[key]));
             } catch (error) {
@@ -1487,15 +1587,30 @@
             await delay(PRESS_OUTCOME_MS);
             /* A later press or command has its own line. */
             if (mine !== session || press !== lineCount || recorderState() !== from) return;
-            showResult(recorderPanel, notTaken(name, batStatus !== null && batStatus.pageOpen), true);
+            showResult(recorderPanel, start + notTaken(name, batStatus !== null && batStatus.pageOpen), true);
         }
         const recorderState = function () { return element('bt-transport').dataset.state; };
         /* The bat firmware's stop command answers "already stopped" in standby, so standby is
            left with the X8's own STOP button. */
-        element('bt-stop').addEventListener('click', function () {
+        element('bt-stop').addEventListener('click', async function () {
             const name = element('bt-stop').textContent;
-            if (recorderState() === 'standby') pressFor(name, 'HOME', 'standby', TEXT.stopNotTaken);
-            else command(name, C.STOP, 0);
+            const mine = session;
+            if (busy) return;
+            if (recorderState() !== 'standby') {
+                command(name, C.STOP, 0);
+                return;
+            }
+            let start = '';
+            if (batStatus !== null && pageBlocks(batStatus)) {
+                start = await closePageFirst(name);
+                if (start === null || mine !== session) return;
+                /* Opening the LAUNCHER may already have left standby. */
+                if (recorderState() !== 'standby') {
+                    showResult(recorderPanel, TEXT.pageClosed);
+                    return;
+                }
+            }
+            pressFor(name, 'HOME', 'standby', TEXT.stopNotTaken, start);
         });
         /* Standby is one press of REC from stopped. From a take it is a stop first. The bat
            firmware may then go to standby by itself, 1 s after the stop, so the page waits
@@ -1503,13 +1618,26 @@
         element('bt-standby').addEventListener('click', async function () {
             const name = element('bt-standby').textContent;
             const mine = session;
-            if (recorderState() === 'standby') return;
+            if (busy || recorderState() === 'standby') return;
             if (recorderState() !== 'stopped') {
                 await command(name, C.STOP, 0);
                 await delay(STANDBY_AFTER_STOP_MS);
                 if (mine !== session) return;
             }
-            if (recorderState() === 'stopped') pressFor(name, 'REC', 'stopped', TEXT.standbyNotTaken);
+            if (recorderState() !== 'stopped') return;
+            let start = '';
+            if (batStatus !== null && pageBlocks(batStatus)) {
+                start = await closePageFirst(name);
+                if (start === null || mine !== session) return;
+            }
+            pressFor(name, 'REC', 'stopped', TEXT.standbyNotTaken, start);
+        });
+        /* The note's own button: only the page is closed. */
+        element('bt-page-close').addEventListener('click', async function () {
+            if (busy || batStatus === null || !pageBlocks(batStatus)) return;
+            const mine = session;
+            const start = await closePageFirst('');
+            if (start !== null && mine === session) showResult(recorderPanel, TEXT.pageClosed);
         });
         section.querySelectorAll('[data-mode]').forEach(function (button) {
             button.addEventListener('click', function () { command(TEXT.mode(button.textContent), C.LISTEN, Number(button.dataset.mode)); });

@@ -568,6 +568,15 @@
         return packets;
     }
 
+    /* Opens the LAUNCHER, as a hold of HOME does. The app opened after it starts on its main
+       screen, so this and then batScreen(true, false) close a settings page left open in
+       MANUAL. Opening MANUAL while it is open would not: the X8 resets its own record of
+       the page, but its screen keeps the page. */
+    const APP_LAUNCHER = 0;
+    function openLauncher() {
+        return setSetting(SETTING_APP, [APP_LAUNCHER]);
+    }
+
     /* With the X8's Remote code switch on, the X8 drops every packet of a connection until
        this one has been accepted. While it is locked the X8 reads only a status request, an
        unlock or (from B315) a request for the code, and only as the first packet of a write. `digits` is the Remote code's 6
@@ -1428,7 +1437,7 @@
         PHONE_VOLUME_BUILD: PHONE_VOLUME_BUILD, VOLUME_DOWN_MAX: VOLUME_DOWN_MAX, batVolume: batVolume, setBatVolume: setBatVolume, setBacklight: setBacklight, latestEvery: latestEvery,
         UART_FIX_COUNT: UART_FIX_COUNT, SCREEN: SCREEN, SCREEN_PICTURE: SCREEN_PICTURE, touch: touch, picture: picture,
         CPU_LOG: CPU_LOG, READ_BYTES: READ_BYTES, MEMORY: MEMORY, readMemory: readMemory,
-        BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
+        BAT: BAT, SCREEN_BUILD: SCREEN_BUILD, batScreen: batScreen, openLauncher: openLauncher, SETTING_APP: SETTING_APP, BAT_COMMAND: BAT_COMMAND, UNLOCK: UNLOCK, batUnlock: batUnlock, PACKET_LENGTH: PACKET_LENGTH,
         chimeLocation: chimeLocation, batLocation: batLocation, batCommand: batCommand, batStatus: batStatus,
         link: link,
         cobsEncode: cobsEncode, cobsDecode: cobsDecode, frame: frame, FrameReader: FrameReader,

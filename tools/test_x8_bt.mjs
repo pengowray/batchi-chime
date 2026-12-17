@@ -1035,6 +1035,27 @@ test('with a settings page open in MANUAL, the fake X8 says so, ignores REC and 
     });
 });
 
+test('the LAUNCHER and then BAT DETECTOR close a settings page open in MANUAL', async () => {
+    assert.equal(hex(B.openLauncher()), hex(B.setSetting(0x0d04, [0])));
+    await withFakeX8('?fake-x8&fake-x8-build=318&fake-x8-page=open', async ({ fake, link, packets }) => {
+        const last = (type) => packets.filter((parsed) => parsed.type === type).pop();
+        await link.send(B.openLauncher());
+        assert.ok(await until(() => fake.appsOpened.length === 1, 1000));
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.equal(last('bat-status').screenOpen, false);
+        assert.equal(last('bat-status').pageOpen, false);
+        await link.send(B.batScreen(true, false, false));
+        assert.ok(await until(() => fake.appsOpened.length === 2, 1000));
+        assert.deepEqual(fake.appsOpened, [0, 2]);
+        packets.length = 0;
+        await link.send(B.batStatus());
+        assert.ok(await until(() => last('bat-status'), 1000));
+        assert.equal(last('bat-status').screenOpen, true);
+        assert.equal(last('bat-status').pageOpen, false);
+    });
+});
+
 test('B315, with the fake X8: the three screens in turn, then the code; build 314 does not read the request while locked', async () => {
     await withFakeX8('?fake-x8=locked', async ({ fake, link, setAsker }) => {
         const states = [];

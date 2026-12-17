@@ -9,7 +9,8 @@
                            powers off when asked with ?fake-x8=locked)
                            &fake-x8-page=open for one with a settings page open in MANUAL,
                            which ignores REC and HOME, and which says so with
-                           &fake-x8-build=318 (FakeX8.pageOpen switches it)
+                           &fake-x8-build=318 (FakeX8.pageOpen switches it). Opening
+                           another app closes the page
      ?fake-x8=stock        refuses the bat packets as 'unknown', as stock firmware would
      ?fake-x8=silent       never answers the bat packets
      ?fake-x8=locked       the Remote code switch is on, with the code 493817: each
@@ -56,6 +57,8 @@
         /* A settings page is open in MANUAL. A real X8 ignores REC then; whether it ignores
            HOME is not known, and the fake ignores both. */
         pageOpen: pageOpen,
+        /* Each app that the page opened, by its number in message 0x0D04. */
+        appsOpened: [],
         mode: 1,
         /* The result code for the next bat command, in place of the fake's own choice. */
         nextResult: null,
@@ -1032,7 +1035,17 @@
                     sendSetting(number, index ^ 1);
                 }
             } else {
+                const was = held[row.key];
                 held[row.key] = Math.min(row.max, bytes[7]);
+                /* Another app: BAT DETECTOR closes unless MANUAL opens (the page asked for it
+                   first), and the app opens on its main screen. Leaving standby with it is
+                   made up for the test. */
+                if (row.key === 'app' && held.app !== was) {
+                    fake.pageOpen = false;
+                    if (held.app !== 2) fake.screenOpen = false;
+                    if (transport === 0x82) setTransport(0x10);
+                    fake.appsOpened.push(held.app);
+                }
                 /* REC PAUSE off also turns PRE REC and AUTO REC off. */
                 if (row.key === 'recPause' && held.recPause === 0) {
                     held.plain[0x0102] = 0;
